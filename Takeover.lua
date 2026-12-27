@@ -3,7 +3,7 @@ local _, ns = ...
 --  * Blizzard's bag frames are put under a hidden parent. Their code runs on as usual (the keys, the
 --    bag buttons, Escape, a vendor, the bank or a trade opening and closing the bags), they are just
 --    never seen; our window follows whether they count as open. No Blizzard function is replaced.
---  * The keyring has no place in our window: its Blizzard window is let out while it is open.
+--  * The game's keyring button opens our window with the keyring row.
 --  * Stands down (Blizzard's bags stay as they are, ours opens from NgcFarm or /ngcbags):
 --      - another bag addon is loaded, unless "Replace Blizzard bags" is turned on by hand;
 --      - the client's Gamepad interface style, whose D-pad works only in Blizzard's bags;
@@ -54,12 +54,8 @@ local function hiddenParent()
     return hidden
 end
 local function setParent(f, parent) if f and f:GetParent() ~= parent then f:SetParent(parent) end end
-local function isKeyring(f) return KEYRING ~= nil and f:IsShown() and f:GetID() == KEYRING end
 function T.Park()
-    for i = 1, NUM_CONTAINER_FRAMES or 7 do
-        local f = _G['ContainerFrame' .. i]
-        if f then setParent(f, isKeyring(f) and home() or hiddenParent()) end
-    end
+    for i = 1, NUM_CONTAINER_FRAMES or 7 do setParent(_G['ContainerFrame' .. i], hiddenParent()) end
     setParent(_G.ContainerFrameCombinedBags, hiddenParent())
 end
 function T.Release()
@@ -67,7 +63,7 @@ function T.Release()
     setParent(_G.ContainerFrameCombinedBags, UIParent)
 end
 
--- Do Blizzard's bags count as open (any bag we show; not the keyring)?
+-- Do Blizzard's bags count as open (any bag we show, the keyring too)?
 function T.BlizzardOpen()
     for bag in pairs(B.BagIds().kind) do if IsBagOpen(bag) then return true end end
     return false
@@ -98,6 +94,19 @@ function T.Follow(toggle)
     -- One window for all bags: a toggle while it is open closes it, whichever bag it was for.
     if open and toggle and before then closeBlizzard(); open = T.BlizzardOpen() end
     if open then W.Show() else W.Hide() end
+    if W.IsShown() and W.sizes ~= W.Sizes() then W.Rebuild() end      -- the keyring row came or went
+end
+W.keyringAsked = function() return T.active and KEYRING ~= nil and IsBagOpen(KEYRING) and true or false end
+-- The key in our footer: only the row, the window stays.
+function T.ToggleKeyring()
+    local shown = W.KeyringShown()
+    W.keyring = not shown
+    if shown and W.keyringAsked() then
+        busy = true
+        CloseBag(KEYRING)
+        busy = false
+    end
+    W.Rebuild()
 end
 local function install()
     if T.installed then return end
@@ -154,7 +163,6 @@ function B.Toggle()
     end
     if W.IsShown() then W.Close(); return true end
     OpenAllBags()
-    if not W.IsShown() then OpenBackpack() end       -- OpenAllBags does nothing while the keyring is open
     if not W.IsShown() then return false, 'The bags cannot be opened now.' end
     return true
 end

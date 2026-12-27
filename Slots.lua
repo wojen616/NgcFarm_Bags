@@ -5,10 +5,10 @@ local _, ns = ...
 --    its parent (one holder frame per bag), its slot its own ID: the way the template reads them.
 --  * Nothing is ever written into the button's table and its scripts are never replaced: that would
 --    taint it and the game would block using items from it. Ours is kept in cells[bag][slot].
---  * Buttons are made only outside combat, for the same reason. Slots that appear in a fight
---    (a bag put on) show after it.
+--  * Buttons are made only outside combat, for the same reason. Spare ones for bigger bags are made
+--    after login, so a bag put on in a fight has its slots at once.
 local B = ns.B
-local S = {SIZE = 37, holders = {}, cells = {}}
+local S = {SIZE = 37, SPARE = 36, BATCH = 20, holders = {}, cells = {}}
 B.Slots = S
 
 local WHITE = 'Interface\\Buttons\\WHITE8X8'
@@ -70,6 +70,10 @@ local function make(bag, slot, window)
     btn.Count:SetParent(overlay)
     btn.Count:ClearAllPoints(); btn.Count:SetPoint('BOTTOMRIGHT', -3, 3)
     paintEdge(cell, EDGE[1], EDGE[2], EDGE[3], EDGE_PX)
+    cell.mark = overlay:CreateTexture(nil, 'OVERLAY', nil, 6)      -- its bag is under the mouse (footer)
+    cell.mark:SetAllPoints(); cell.mark:SetColorTexture(.85, .63, .42, .3); cell.mark:Hide()
+    cell.dim = overlay:CreateTexture(nil, 'OVERLAY', nil, 7)       -- not what the search looks for
+    cell.dim:SetAllPoints(); cell.dim:SetColorTexture(0, 0, 0, .78); cell.dim:Hide()
     btn:Hide()
     S.cells[bag] = S.cells[bag] or {}
     S.cells[bag][slot] = cell
@@ -81,7 +85,7 @@ function S.Get(bag, slot) return S.cells[bag] and S.cells[bag][slot] end
 function S.Ensure(window)
     local complete, fight = true, B.InCombat()
     local ids = B.BagIds()
-    for _, list in ipairs({ids.regular, ids.reagent}) do
+    for _, list in ipairs({ids.regular, ids.reagent, ids.keyring}) do
         for _, bag in ipairs(list) do
             for slot = 1, B.NumSlots(bag) do
                 if not S.Get(bag, slot) then
@@ -92,6 +96,28 @@ function S.Ensure(window)
     end
     S.missing = not complete
     return complete
+end
+
+-- The spare buttons, a few per frame; stops for a fight and goes on when called again.
+local sparing
+function S.MakeSpares(window)
+    if sparing or S.spared or B.InCombat() then return end
+    local left = S.BATCH
+    for bag, kind in pairs(B.BagIds().kind) do
+        local most = kind == 'keyring' and B.Num(C_Container.GetContainerNumSlots(bag)) or S.SPARE
+        for slot = 1, most do
+            if not S.Get(bag, slot) then
+                if left == 0 then
+                    sparing = true
+                    B.Later(0, function() sparing = nil; S.MakeSpares(window) end)
+                    return
+                end
+                make(bag, slot, window)
+                left = left - 1
+            end
+        end
+    end
+    S.spared = true
 end
 
 function S.Place(cell, window, x, y)
@@ -140,6 +166,14 @@ function S.PaintLock(cell, info)
     if info == nil then info = B.Info(cell.bag, cell.slot) end
     cell.button.icon:SetDesaturated(info and info.isLocked and true or false)
 end
+function S.PaintSearch(cell, info)
+    if info == nil then info = B.Info(cell.bag, cell.slot) end
+    cell.dim:SetShown(info and info.isFiltered and true or false)
+end
+-- Marks the slots of one bag (nil: none).
+function S.MarkBag(bag)
+    S.Each(function(cell) cell.mark:SetShown(cell.bag == bag) end)
+end
 function S.Paint(cell)
     local btn, bag, slot = cell.button, cell.bag, cell.slot
     local info = B.Info(bag, slot)
@@ -149,6 +183,7 @@ function S.Paint(cell)
     local count = info and B.Num(info.stackCount) or 0
     if count > 1 then btn.Count:SetText(count); btn.Count:Show() else btn.Count:Hide() end
     S.PaintLock(cell, info or false)
+    S.PaintSearch(cell, info or false)
     S.PaintBorder(cell)
     S.PaintCooldown(cell)
     -- quest, new item and (at a vendor) junk marks: the template's own, they store nothing

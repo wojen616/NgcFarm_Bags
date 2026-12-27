@@ -3,6 +3,7 @@ local _, ns = ...
 --   Core.lua      settings, bag ids, the order of the slots, Blizzard's sort
 --   Slots.lua     the item buttons (Blizzard's own template, NgcFarm look)
 --   Window.lua    the window, its layout and the bag events
+--   Footer.lua    the bottom bar: bags put on, keyring, free slots, gold
 --   Takeover.lua  opens this window in place of Blizzard's bags
 --   UI.lua        the settings page in the NgcFarm window, module registration, chat commands
 -- Checked against Blizzard's UI source of the client (wow-ui-source, branch forever, 1.60.1.71619).
@@ -10,7 +11,7 @@ local _, ns = ...
 -- "Organize by item type" is only the order in which the slots are DRAWN. This addon never moves an
 -- item: no pick up, no swap, no sort of its own, so it cannot loop and cannot touch the Reagent Bag.
 -- Items move only by the player's hand or by Blizzard's sort (the Sort button).
-local B = {VERSION = '0.1.0'}
+local B = {VERSION = '0.2.0'}
 ns.B = B
 _G.NgcFarmBags = B
 
@@ -78,10 +79,10 @@ local function bagIndex(key)
 end
 B.BagIndex = bagIndex
 local ids
--- {regular = {ids}, reagent = {ids}, kind = {[id] = 'regular' | 'reagent'}}
+-- {regular = {ids}, reagent = {ids}, keyring = {id or none}, kind = {[id] = 'regular' | 'reagent' | 'keyring'}}
 function B.BagIds()
     if ids then return ids end
-    local out = {regular = {}, reagent = {}, kind = {}}
+    local out = {regular = {}, reagent = {}, keyring = {}, kind = {}}
     local first = bagIndex('ReagentBag')
     if first then
         for i = 0, (constant('NumReagentBagSlots', 'NUM_REAGENTBAG_SLOTS') or 1) - 1 do
@@ -92,10 +93,18 @@ function B.BagIds()
     for id = backpack, backpack + (constant('NumBagSlots', 'NUM_BAG_SLOTS') or 4) do
         if not out.kind[id] then out.regular[#out.regular + 1] = id; out.kind[id] = 'regular' end
     end
+    local keyring = bagIndex('Keyring')
+    if keyring and C_ActionBar and C_ActionBar.ShouldShowKeyring and C_ActionBar.ShouldShowKeyring() then
+        out.keyring[1] = keyring; out.kind[keyring] = 'keyring'
+    end
     ids = out
     return out
 end
-function B.NumSlots(bag) return num(C_Container.GetContainerNumSlots(bag)) or 0 end
+-- The keyring shows as many slots as in Blizzard's window: the filled ones, rounded up to a row of 4.
+function B.NumSlots(bag)
+    if B.BagIds().kind[bag] == 'keyring' and GetKeyRingSize then return num(GetKeyRingSize()) or 0 end
+    return num(C_Container.GetContainerNumSlots(bag)) or 0
+end
 function B.Info(bag, slot) return C_Container.GetContainerItemInfo(bag, slot) end
 
 -- Free and all slots of a list of bags.

@@ -10,6 +10,11 @@ in place of Blizzard's bags: same keys, same bag buttons, same vendors and bank.
   Blizzard's own bag sorting (not in combat), **x** closes the window. Drag the toolbar to move it.
 - **Items** are Blizzard's own item buttons: tooltip, drag and drop, right-click, splitting, chat links,
   selling and cooldowns work as in Blizzard's bags.
+- **Search** (under the toolbar) is Blizzard's item search; other items are dimmed. Esc clears it, and so
+  does closing the window.
+- **Bottom bar**: the bags put on (drop a bag to put it on, drag it off to take it off, point at it to
+  mark its slots), the **keyring** key, free slots (without the Reagent Bag) and gold.
+- **Keyring**: the key, or the game's own keyring button, shows its row above the Reagent Bag.
 - `/ngcbags` opens or closes the window, `/ngcbags config` opens the settings.
 
 ## Settings
@@ -31,8 +36,9 @@ is not part of it. The order is set when the window opens, when a setting or a b
 - **Another bag addon** (EllesmereUI Bags, Enhance QoL Bags, Baganator, Bagnon...): this module leaves the
   bag keys to it and says so once. Disable the other one, or turn on **Replace Blizzard bags**.
 - **Gamepad interface style**: its D-pad works only in Blizzard's bags, so they stay.
-- The **keyring** opens in its Blizzard window.
-- A bag put on in combat shows its slots after the fight.
+- **ConsolePort**: the window is registered with its cursor.
+- A bag put on in combat shows its slots at once, up to 36; the rest of a bigger one after the fight.
+- The Reagent Bag stays in one row up to 18 slots.
 
 ## Development
 

@@ -11,7 +11,7 @@ F.__index = function(_, k) return F[k] end
 for _, k in ipairs({'SetAllPoints', 'ClearAllPoints', 'SetColorTexture', 'SetVertexColor', 'SetTexCoord', 'SetAlpha', 'SetFont', 'SetBackdrop',
     'SetBackdropColor', 'SetBackdropBorderColor', 'SetJustifyH', 'SetTextColor', 'SetFrameStrata', 'SetClampedToScreen', 'SetMovable', 'EnableMouse',
     'RegisterForDrag', 'RemoveMaskTexture', 'StartMoving', 'StopMovingOrSizing', 'Raise', 'SetOwner', 'UpdateQuestItem', 'UpdateNewItem',
-    'UpdateJunkItem', 'AddLine'}) do F[k] = function() end end
+    'UpdateJunkItem', 'AddLine', 'RegisterForClicks', 'ClearFocus'}) do F[k] = function() end end
 function F:SetScript(k, v) self.scripts[k] = v end
 function F:RegisterEvent(e) self.events[e] = true end
 function F:SetPoint(...) self.point = {...} end
@@ -30,7 +30,8 @@ function F:IsShown() return self.shown end
 function F:SetShown(v) if v then self:Show() else self:Hide() end end
 function F:Show() if not self.shown then self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end end
 function F:Hide() if self.shown then self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end end
-function F:SetText(t) self.text = t end
+function F:SetText(t) self.text = t; if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end end
+function F:SetInventoryItem() return false end
 function F:GetText() return self.text end
 function F:SetChecked(v) self.checked = v end
 function F:GetChecked() return self.checked end
@@ -104,17 +105,29 @@ C_Container = {
     GetContainerItemInfo = function(b, s)
         call('info')
         local it = bags[b][s]
-        if it then return {itemID = it.id, iconFileID = it.id, stackCount = it.count, isLocked = it.locked or false, quality = ITEMS[it.id][3], hyperlink = 'x'} end
+        if it then return {itemID = it.id, iconFileID = it.id, stackCount = it.count, isFiltered = (SEARCH or '') ~= '' and SEARCH ~= tostring(it.id), isLocked = it.locked or false, quality = ITEMS[it.id][3], hyperlink = 'x'} end
     end,
     GetContainerItemCooldown = function(b, s) local it = bags[b][s]; if it and it.cd then return 90, it.cd, 1 end return 0, 0, 1 end,
     GetContainerItemQuestInfo = function() return {isQuestItem = false, isActive = false} end,
     SortBags = function() call('SortBags') end,
+    ContainerIDToInventoryID = function(b) return 30 + b end,
+    SetItemSearch = function(s) SEARCH = s end,
 }
 for _, k in ipairs({'PickupContainerItem', 'SplitContainerItem', 'UseContainerItem'}) do C_Container[k] = function() error('the addon moved or used an item: ' .. k) end end
 C_Item = {GetItemInfoInstant = function(id) local i = ITEMS[id]; return id, '', '', '', 1, i[1], i[2] end}
 C_NewItems = {RemoveNewItem = function() call('RemoveNewItem') end}
 local green = {r = 0, g = 1, b = 0}
 ColorManager = {GetColorDataForBagItemQuality = function(q) if q and q >= 1 then return green end end}
+C_ActionBar = {ShouldShowKeyring = function() return true end}
+function GetKeyRingSize() return math.min(size[-1], 4) end
+local cursor, money = false, 12345
+function CursorHasItem() return cursor end
+function PutItemInBag(inv) call('put:' .. inv) end
+function PickupBagFromSlot(inv) call('pickup:' .. inv) end
+function PutKeyInKeyRing() call('putkey') end
+function GetInventoryItemTexture(_, inv) return (size[inv - 30] or 0) > 0 and 'bag' or nil end
+function GetMoney() return money end
+ConsolePort = {AddInterfaceCursorFrame = function(_, f) call('consoleport'); assert(f == NgcFarmBagsWindow and f.scripts.OnShow and f.scripts.OnHide and not f.shown) end}
 local loadedAddons = {}
 C_AddOns = {IsAddOnLoaded = function(n) return loadedAddons[n] or false end}
 local gamepad = false
@@ -179,15 +192,17 @@ NgcFarmAPI = {
     DB = function(id) NgcFarmDB.modules = NgcFarmDB.modules or {}; NgcFarmDB.modules[id] = NgcFarmDB.modules[id] or {}; return NgcFarmDB.modules[id] end,
     Open = function(id) call('open:' .. id) return true end,
     RegisterModule = function(m) registered = m end,
+    Money = function(c) return c .. 'c' end,
     UI = {THEME = THEME, GOLD = {1, 1, 0}, skin = function() end, tooltip = function() end,
         label = function(p, t) local f = CreateFrame('FontString', nil, p); f.text = t; return f end,
         button = function(p, t, x, y, w, fn) local f = CreateFrame('Button', nil, p); f.text = t; f:SetScript('OnClick', fn); return f end,
+        edit = function(p) return CreateFrame('EditBox', nil, p) end,
         toggle = function(p) return CreateFrame('CheckButton', nil, p) end},
 }
 SlashCmdList.NGCFARM = function(a) call('ngcfarm:' .. a) end
 
 local ns = {}
-for _, name in ipairs({'Core.lua', 'Slots.lua', 'Window.lua', 'Takeover.lua', 'UI.lua'}) do assert(loadfile(name))('NgcFarm_Bags', ns) end
+for _, name in ipairs({'Core.lua', 'Slots.lua', 'Footer.lua', 'Window.lua', 'Takeover.lua', 'UI.lua'}) do assert(loadfile(name))('NgcFarm_Bags', ns) end
 local B = ns.B
 local S, W, T = B.Slots, B.Window, B.Takeover
 local function fire(event, ...) if W.events.events[event] then W.events.scripts.OnEvent(W.events, event, ...) end end
@@ -198,7 +213,7 @@ local function changed(...) for _, b in ipairs({...}) do fire('BAG_UPDATE', b) e
 local tests = {}
 local function test(name, fn) tests[#tests + 1] = {name, fn} end
 local function reset()
-    combat = false; step(10)
+    combat, cursor = false, false; step(10)
     CloseAllBags(); W.Hide(); step(10)
     setBags(); COMBINED = true; loadedAddons = {}; gamepad = false; NgcFarmDB = {}
     T.Apply(); fire('PLAYER_REGEN_ENABLED'); step(10); calls = {}; sounds = {}; chat = {}; GameTooltip.owner = nil
@@ -215,11 +230,11 @@ test('one window: every regular slot in one grid, the Reagent Bag in its own row
     local low = 0
     for _, e in ipairs(W.order) do low = math.min(low, S.Get(e.bag, e.slot).button.point[5]); assert(e.bag <= 4) end
     for slot = 1, 12 do assert(S.Get(5, slot).button.point[5] < low - S.SIZE, 'reagent slot below the grid') end
-    assert(W.frame.reagentTitle:IsShown())
+    assert(W.frame.reagent.title:IsShown())
     local btn = S.Get(1, 3).button
     assert(btn:GetID() == 3 and btn:GetParent():GetID() == 1, 'the ids the template reads')
 end)
-test('no Reagent Bag: no row', function() ToggleAllBags(); assert(W.reagentSlots == 0 and not W.frame.reagentTitle:IsShown()) end)
+test('no Reagent Bag: no row', function() ToggleAllBags(); assert(W.reagentSlots == 0 and not W.frame.reagent.title:IsShown()) end)
 test('organize: by type, gray last, free slots at the end; off: bag order', function()
     put(0, 1, 14); put(0, 3, 13, 5); put(0, 9, 12); put(1, 2, 10); put(1, 4, 11); put(0, 2, 13, 20)
     ToggleAllBags()
@@ -276,12 +291,17 @@ test('count, lock, cooldown, tooltip', function()
     GameTooltip.owner = btn; calls = {}; changed(0); assert(calls.UpdateTooltip == 1)
     put(0, 1, nil); changed(0); assert(not btn.icon.shown and not btn.Count.shown and not btn.Cooldown.cooldown)
 end)
-test('a new bag in combat: no button is made until the fight ends', function()
+test('a new bag in combat has its slots at once, from the spare buttons', function()
     ToggleAllBags(); step(); local n = buttons
-    combat = true; size[2] = 10; fire('BAG_CONTAINER_UPDATE'); changed(2)
-    assert(buttons == n and #W.order == 32)
+    combat = true; size[2] = 36; fire('BAG_CONTAINER_UPDATE'); changed(2)
+    assert(buttons == n and #W.order == 58 and S.Get(2, 36).placed and S.Get(2, 36).button:IsShown())
+end)
+test('a bag bigger than the spares, in combat: the rest after the fight', function()
+    ToggleAllBags(); step(); local n = buttons
+    combat = true; size[3] = 40; fire('BAG_CONTAINER_UPDATE'); changed(3)
+    assert(buttons == n and S.Get(3, 36).placed and not S.Get(3, 37))
     combat = false; fire('PLAYER_REGEN_ENABLED'); step()
-    assert(buttons == n + 10 and S.Get(2, 10).placed)
+    assert(buttons == n + 4 and S.Get(3, 40).placed)
 end)
 test('a bag taken off: its slots go, the window shrinks', function()
     ToggleAllBags(); step(); local h = W.frame.h
@@ -318,11 +338,48 @@ for _, combined in ipairs({true, false}) do
         assert(registered.shortcut.Open() == true and not W.IsShown())
     end)
 end
-test('the keyring keeps its own Blizzard window', function()
-    ToggleBag(-1); assert(not W.IsShown())
-    local f = frameFor(-1); assert(f and f:GetParent() == ContainerFrameContainer, 'let out')
-    step(); SlashCmdList.NGCFARMBAGS(''); assert(W.IsShown(), 'our window opens beside it')
-    step(); ToggleBag(-1); assert(not frameFor(-1) and W.IsShown() and f:GetParent() ~= ContainerFrameContainer)
+test('the game keyring button opens our window with the keyring row', function()
+    put(-1, 1, 12); ToggleBag(-1)
+    assert(W.IsShown() and S.Get(-1, 1).placed and S.Get(-1, 1).id == 12 and W.frame.keyring.title:IsShown())
+    assert(S.Get(-1, 1).button:GetParent():GetID() == -1)
+    for i = 1, 7 do assert(not _G['ContainerFrame' .. i]:GetParent():IsShown(), 'never seen') end
+    step(); ToggleBag(-1); assert(not W.IsShown())
+    step(); ToggleAllBags(); assert(W.IsShown() and not S.Get(-1, 1).placed, 'no row by default')
+    step(); ToggleBag(-1); assert(W.IsShown() and S.Get(-1, 1).placed)
+    step(); ToggleBag(-1); assert(W.IsShown() and not S.Get(-1, 1).placed)
+    step(); ToggleBag(-1); step(); ToggleAllBags(); assert(not W.IsShown() and not T.BlizzardOpen())
+end)
+test('the key in the footer: only the row; a key dropped goes in', function()
+    local key = B.Footer.key.scripts.OnClick
+    ToggleAllBags(); step(); key(); assert(S.Get(-1, 1).placed); step(); key(); assert(not S.Get(-1, 1).placed and W.IsShown())
+    CloseAllBags(); step(); ToggleBag(-1); step(); key(); assert(W.IsShown() and not S.Get(-1, 1).placed, 'the window stays')
+    step(); ToggleAllBags(); assert(not W.IsShown(), 'one press closes it')
+    step(); ToggleAllBags(); cursor = true; key(); assert(calls.putkey == 1 and not S.Get(-1, 1).placed)
+end)
+test('the Reagent Bag stays below the keyring, in one row up to 18 slots', function()
+    size[5] = 18; changed(5); ToggleAllBags(); B.Footer.key.scripts.OnClick()
+    local y = S.Get(5, 1).button.point[5]
+    for slot = 1, 18 do assert(S.Get(5, slot).button.point[5] == y) end
+    assert(y < S.Get(-1, 4).button.point[5] and -y + S.SIZE < W.frame.h)
+end)
+test('search dims the other items and is cleared on close', function()
+    put(0, 1, 10); put(0, 2, 11); ToggleAllBags()
+    W.frame.search:SetText('10'); fire('INVENTORY_SEARCH_UPDATE')
+    assert(SEARCH == '10' and S.Get(0, 2).dim.shown and not S.Get(0, 1).dim.shown and not S.Get(0, 3).dim.shown)
+    put(0, 3, 11); changed(0); assert(S.Get(0, 3).dim.shown, 'a new item too')
+    step(); ToggleAllBags(); assert(SEARCH == ''); step(); ToggleAllBags(); assert(not S.Get(0, 2).dim.shown)
+end)
+test('footer: free slots, gold, bags', function()
+    put(0, 1, 10); ToggleAllBags(); local F = B.Footer
+    assert(F.free.text == '21 / 22 free' and F.money.text == '12345c', F.free.text)
+    money = 5; fire('PLAYER_MONEY'); assert(F.money.text == '5c'); money = 12345
+    assert(#F.bags == 5 and F.bags[1].icon.shown and not F.bags[2].icon.shown)
+    local b = F.bags[2]
+    b.scripts.OnClick(b); assert(not calls['put:32'], 'nothing on the cursor')
+    cursor = true; b.scripts.OnReceiveDrag(b); assert(calls['put:32'] == 1)
+    F.bags[1].scripts.OnDragStart(); assert(calls['pickup:31'] == 1)
+    F.bags[1].scripts.OnEnter(F.bags[1]); assert(S.Get(1, 1).mark.shown and not S.Get(0, 1).mark.shown)
+    F.bags[1].scripts.OnLeave(); assert(not S.Get(1, 1).mark.shown)
 end)
 test('Alt-Z hides the UI without closing the bags', function()
     ToggleAllBags(); W.frame.scripts.OnHide(W.frame)
@@ -357,6 +414,9 @@ test('settings page', function()
 end)
 
 T.events.scripts.OnEvent(T.events, 'PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD'); step(2)
+assert(calls.consoleport == 1, 'ConsolePort knows the window')
+for _ = 1, 30 do step() end
+assert(S.spared and S.Get(4, 36), 'spare buttons made over the next frames')
 local passed, failed = 0, {}
 for _, t in ipairs(tests) do
     local ok, err = xpcall(function() reset(); t[2]() end, function(e) return tostring(e) .. '\n' .. debug.traceback() end)

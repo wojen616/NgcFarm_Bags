@@ -1,6 +1,6 @@
 local _, ns = ...
--- The bags window: toolbar (NgcFarm, Sort, Close), the regular slots in one grid, the Reagent Bag
--- in its own row at the bottom.
+-- The bags window: toolbar (NgcFarm, Sort, Close), search, the regular slots in one grid, the keyring
+-- while it is opened, the Reagent Bag in its own row at the bottom, the footer (Footer.lua).
 --  * Closed: bag events only mark bags as changed; nothing is drawn.
 --  * Open: only the slots of the bags that changed are drawn again, once per burst of events.
 --  * The order of the slots is set when the window opens, when a setting or the size of a bag
@@ -15,7 +15,8 @@ local API = _G.NgcFarmAPI
 local MEDIA = 'Interface\\AddOns\\NgcFarm_Bags\\Media\\'
 B.ICON, B.LOGO = MEDIA .. 'bags', MEDIA .. 'bags_logo'
 local GAP, PAD, BAR = 4, 10, 36                     -- between slots, window edge, toolbar height
-local REAGENT_HEAD = 26                             -- line and title above the Reagent Bag
+local SECTION_HEAD = 26                             -- line and title above the keyring and the Reagent Bag
+local SEARCH, FOOT = 31, 32                         -- height of the search row and the footer
 local MIN_COLUMNS, MAX_COLUMNS = 10, 18
 local DEFAULT_X, DEFAULT_Y = -80, 110               -- from the bottom right corner of the screen
 
@@ -104,15 +105,33 @@ function W.Create()
     f.close:ClearAllPoints(); f.close:SetPoint('RIGHT', bar, 'RIGHT', -6, 0)
     hover(f.close, 'Close', {})
 
-    f.reagentRule = f:CreateTexture(nil, 'ARTWORK'); f.reagentRule:SetHeight(1)
-    f.reagentRule:SetColorTexture(g[1], g[2], g[3], .45)
-    f.reagentTitle = kit().label(f, 'Reagent Bag', PAD, 0, 200, 11)
-    f.reagentTitle:SetTextColor(g[1], g[2], g[3])
+    -- Blizzard's own item search: name, type, quality...; it dims the bank and the bag buttons too
+    f.search = kit().edit(f, PAD, -BAR - 7, 200)
+    f.search:SetPoint('TOPRIGHT', -PAD, -BAR - 7)
+    f.search.hint = kit().label(f.search, 'Search', 8, -5, 120, 12)
+    f.search.hint:SetTextColor(T.dim[1], T.dim[2], T.dim[3])
+    f.search:SetScript('OnTextChanged', function(self)
+        local text = self:GetText() or ''
+        self.hint:SetShown(text == '')
+        if text ~= (W.searched or '') then W.searched = text; C_Container.SetItemSearch(text) end
+    end)
+    f.search:SetScript('OnEscapePressed', function(self) self:SetText(''); self:ClearFocus() end)
+
+    local function section(title)
+        local s = {rule = f:CreateTexture(nil, 'ARTWORK'), title = kit().label(f, title, PAD, 0, 200, 11)}
+        s.rule:SetHeight(1); s.rule:SetColorTexture(g[1], g[2], g[3], .45)
+        s.title:SetTextColor(g[1], g[2], g[3])
+        return s
+    end
+    f.keyring, f.reagent = section('Keyring'), section('Reagent Bag')
+    B.Footer.Create(f, FOOT)
 
     f:SetScript('OnShow', W.OnShow)
     f:SetScript('OnHide', W.OnHide)
     W.Anchor()
     W.UpdateSort()
+    -- ConsolePort: its cursor can move over this window (it wants OnShow / OnHide set before)
+    if type(ConsolePort) == 'table' and ConsolePort.AddInterfaceCursorFrame then ConsolePort:AddInterfaceCursorFrame(f) end
     return f
 end
 -- Greyed in combat; still hoverable, its tooltip and a click say why.
@@ -125,15 +144,19 @@ end
 ---------------------------------------------------------------------------------------------
 -- Layout
 ---------------------------------------------------------------------------------------------
-function W.Columns(slots)
-    return math.max(MIN_COLUMNS, math.min(MAX_COLUMNS, math.ceil(math.sqrt(slots * 1.5))))
+-- Wide enough for the Reagent Bag in one row, up to MAX_COLUMNS.
+function W.Columns(slots, reagent)
+    return math.max(MIN_COLUMNS, math.min(MAX_COLUMNS, math.max(math.ceil(math.sqrt(slots * 1.5)), reagent or 0)))
 end
+-- The keyring row: opened with the footer's key, or with the game's keyring button (Takeover.lua).
+function W.KeyringShown() return W.keyring == true or (W.keyringAsked ~= nil and W.keyringAsked()) end
 -- The sizes of all bags as text: a change means a new layout.
 function W.Sizes()
     local ids, out = B.BagIds(), {}
     for _, list in ipairs({ids.regular, ids.reagent}) do
         for _, bag in ipairs(list) do out[#out + 1] = B.NumSlots(bag) end
     end
+    if W.KeyringShown() then for _, bag in ipairs(ids.keyring) do out[#out + 1] = 'k' .. B.NumSlots(bag) end end
     return table.concat(out, ',')
 end
 function W.Layout()
@@ -142,7 +165,13 @@ function W.Layout()
     S.Begin()
     local step = S.SIZE + GAP
     local order = B.Order()
-    local columns = W.Columns(#order)
+    local function slotsOf(bags)
+        local list = {}
+        for _, bag in ipairs(bags) do for slot = 1, B.NumSlots(bag) do list[#list + 1] = {bag = bag, slot = slot} end end
+        return list
+    end
+    local reagent = slotsOf(B.BagIds().reagent)
+    local columns = W.Columns(#order, #reagent)
     local function grid(list, top)
         for i, e in ipairs(list) do
             local cell = S.Get(e.bag, e.slot)
@@ -150,22 +179,20 @@ function W.Layout()
         end
         return top - math.ceil(#list / columns) * step
     end
-    local y = grid(order, -BAR - PAD)
-    local reagent = {}
-    for _, bag in ipairs(B.BagIds().reagent) do
-        for slot = 1, B.NumSlots(bag) do reagent[#reagent + 1] = {bag = bag, slot = slot} end
-    end
-    local has = #reagent > 0
-    f.reagentRule:SetShown(has); f.reagentTitle:SetShown(has)
-    if has then
+    local y = grid(order, -BAR - SEARCH - PAD + 2)
+    local function section(s, list)
+        s.rule:SetShown(#list > 0); s.title:SetShown(#list > 0)
+        if #list == 0 then return end
         y = y - 2
-        f.reagentRule:ClearAllPoints()
-        f.reagentRule:SetPoint('TOPLEFT', PAD, y); f.reagentRule:SetPoint('TOPRIGHT', -PAD, y)
-        f.reagentTitle:ClearAllPoints(); f.reagentTitle:SetPoint('TOPLEFT', PAD, y - 7)
-        y = grid(reagent, y - REAGENT_HEAD + 2)
+        s.rule:ClearAllPoints()
+        s.rule:SetPoint('TOPLEFT', PAD, y); s.rule:SetPoint('TOPRIGHT', -PAD, y)
+        s.title:ClearAllPoints(); s.title:SetPoint('TOPLEFT', PAD, y - 7)
+        y = grid(list, y - SECTION_HEAD + 2)
     end
+    section(f.keyring, W.KeyringShown() and slotsOf(B.BagIds().keyring) or {})
+    section(f.reagent, reagent)
     S.End()
-    f:SetSize(PAD * 2 + columns * step - GAP, -y - GAP + PAD)
+    f:SetSize(PAD * 2 + columns * step - GAP, -y - GAP + PAD + FOOT)
     W.order, W.columns, W.reagentSlots, W.sizes = order, columns, #reagent, W.Sizes()
 end
 function W.Rebuild()
@@ -173,6 +200,7 @@ function W.Rebuild()
     W.dirty = {}
     W.Layout()
     S.Each(S.Paint)
+    B.Footer.Paint()
 end
 
 ---------------------------------------------------------------------------------------------
@@ -196,6 +224,8 @@ function W.OnHide(self)
     if C_NewItems and C_NewItems.RemoveNewItem then
         S.Each(function(cell) if cell.id then C_NewItems.RemoveNewItem(cell.bag, cell.slot) end end)
     end
+    W.keyring = nil
+    W.frame.search:SetText(''); W.frame.search:ClearFocus()
     if W.onClosed then W.onClosed() end
 end
 function W.Close() W.Hide() end
@@ -214,6 +244,7 @@ function W.Flush()
     local dirty = W.dirty
     W.dirty = {}
     for bag in pairs(dirty) do S.Each(S.Paint, bag) end
+    B.Footer.Paint()
 end
 local pending
 function W.Soon()
@@ -230,12 +261,13 @@ function W.Prepare()
     if B.InCombat() then return end
     W.Create()
     S.Ensure(W.frame)
+    S.MakeSpares(W.frame)
 end
 
 local handlers = {}
 function handlers.BAG_UPDATE(bag) if B.BagIds().kind[bag] then W.dirty[bag] = true end end
 function handlers.BAG_UPDATE_DELAYED()
-    if W.prepared ~= W.Sizes() and not B.InCombat() then W.Prepare(); W.prepared = W.Sizes() end
+    if (W.prepared ~= W.Sizes() or not S.spared) and not B.InCombat() then W.Prepare(); W.prepared = W.Sizes() end
     W.Soon()
 end
 function handlers.BAG_CONTAINER_UPDATE() handlers.BAG_UPDATE_DELAYED() end
@@ -255,6 +287,8 @@ function handlers.GET_ITEM_INFO_RECEIVED(id)        -- the quality of an item wa
     if not W.IsShown() then return end
     S.Each(function(cell) if cell.id == id and not cell.quality then W.dirty[cell.bag] = true; W.Soon() end end)
 end
+function handlers.INVENTORY_SEARCH_UPDATE() if W.IsShown() then S.Each(function(cell) S.PaintSearch(cell) end) end end
+function handlers.PLAYER_MONEY() if W.IsShown() then B.Footer.Paint() end end
 function handlers.PLAYER_REGEN_DISABLED() W.UpdateSort(true) end
 function handlers.PLAYER_REGEN_ENABLED()
     W.UpdateSort(false)
