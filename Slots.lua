@@ -10,10 +10,12 @@ local _, ns = ...
 local B = ns.B
 local S = {SIZE = 37, SPARE = 36, BATCH = 20, holders = {}, cells = {}}
 B.Slots = S
+S.size, S.px = S.SIZE, 1                            -- in whole screen pixels: S.Measure
 
+local API = _G.NgcFarmAPI
 local WHITE = 'Interface\\Buttons\\WHITE8X8'
-local EMPTY, EDGE = {.085, .085, .092, 1}, {.2, .2, .22, 1}
-local EDGE_PX, QUALITY_PX = 1, 2
+-- One border per slot, one pixel wide: neutral, or in the colour of the item. Never two.
+local EMPTY, EDGE, QUEST = {.08, .08, .086, 1}, {.17, .17, .185, 1}, {1, .82, 0}
 local LEVEL = 8                                     -- item buttons above their window
 
 local function edgeTextures(overlay)
@@ -25,11 +27,25 @@ local function edgeTextures(overlay)
     t[4]:SetPoint('TOPRIGHT'); t[4]:SetPoint('BOTTOMRIGHT')
     return t
 end
-local function paintEdge(cell, r, g, b, px)
-    for i, t in ipairs(cell.edges) do
-        t:SetColorTexture(r, g, b, 1)
-        if i <= 2 then t:SetHeight(px) else t:SetWidth(px) end
-    end
+local function paintEdge(cell, r, g, b)
+    for _, t in ipairs(cell.edges) do t:SetColorTexture(r, g, b, 1) end
+end
+-- A length rounded to whole screen pixels (min: at least so many), so every border is equally thin
+-- and every gap equally wide at any UI scale.
+function S.Snap(length, frame, min)
+    if not (PixelUtil and PixelUtil.GetNearestPixelSize) then return length end
+    return PixelUtil.GetNearestPixelSize(length, frame:GetEffectiveScale(), min)
+end
+-- Slot size and border width for the scale of the window; before each layout.
+function S.Measure(window) S.size, S.px = S.Snap(S.SIZE, window), S.Snap(1, window, 1) end
+local function fit(cell)
+    if cell.size == S.size and cell.px == S.px then return end
+    cell.size, cell.px = S.size, S.px
+    local btn, px = cell.button, S.px
+    btn:SetSize(S.size, S.size)
+    btn.icon:ClearAllPoints()
+    btn.icon:SetPoint('TOPLEFT', px, -px); btn.icon:SetPoint('BOTTOMRIGHT', -px, px)
+    for i, t in ipairs(cell.edges) do if i <= 2 then t:SetHeight(px) else t:SetWidth(px) end end
 end
 
 local function flat(texture, r, g, b, a)
@@ -48,7 +64,6 @@ local function make(bag, slot, window)
     end
     local btn = CreateFrame('ItemButton', nil, holder, 'ContainerFrameItemButtonTemplate')
     btn:SetID(slot)
-    btn:SetSize(S.SIZE, S.SIZE)
     local cell = {button = btn, bag = bag, slot = slot}
     -- NgcFarm look: flat dark slot, square icon, thin border
     local bg = btn:CreateTexture(nil, 'BACKGROUND')
@@ -60,16 +75,25 @@ local function make(bag, slot, window)
     if normal then normal:SetAlpha(0) end
     flat(pushed, .85, .63, .42, .25)
     flat(btn:GetHighlightTexture(), 1, 1, 1, .14)
-    btn.icon:ClearAllPoints()
-    btn.icon:SetPoint('TOPLEFT', 1, -1); btn.icon:SetPoint('BOTTOMRIGHT', -1, 1)
-    btn.icon:SetTexCoord(.07, .93, .07, .93)
+    btn.icon:SetTexCoord(.09, .91, .09, .91)        -- without the bevel drawn into the game's icons
+    -- the template's own frames and glows around a slot: ours has one border and two small marks
+    for _, key in ipairs({'IconBorder', 'IconQuestTexture', 'NewItemTexture', 'BattlepayItemTexture', 'flash', 'ExtendedSlot'}) do
+        if btn[key] then btn[key]:SetAlpha(0); btn[key]:Hide() end
+    end
     -- border and count above the cooldown
     local overlay = CreateFrame('Frame', nil, btn)
     overlay:SetAllPoints()
     cell.overlay, cell.edges = overlay, edgeTextures(overlay)
     btn.Count:SetParent(overlay)
     btn.Count:ClearAllPoints(); btn.Count:SetPoint('BOTTOMRIGHT', -3, 3)
-    paintEdge(cell, EDGE[1], EDGE[2], EDGE[3], EDGE_PX)
+    fit(cell)
+    paintEdge(cell, EDGE[1], EDGE[2], EDGE[3])
+    cell.quest = API.UI.label(overlay, '!', 4, -3, 12, 14)          -- starts a quest
+    cell.quest:SetTextColor(QUEST[1], QUEST[2], QUEST[3]); cell.quest:Hide()
+    cell.new = overlay:CreateTexture(nil, 'OVERLAY', nil, 5)       -- not looked at yet
+    cell.new:SetSize(5, 5); cell.new:SetPoint('TOPRIGHT', -4, -4)
+    cell.new:SetColorTexture(.85, .63, .42, 1); cell.new:Hide()
+    btn:HookScript('OnEnter', function() cell.new:Hide() end)       -- the template has just told the game
     cell.mark = overlay:CreateTexture(nil, 'OVERLAY', nil, 6)      -- its bag is under the mouse (footer)
     cell.mark:SetAllPoints(); cell.mark:SetColorTexture(.85, .63, .42, .3); cell.mark:Hide()
     cell.dim = overlay:CreateTexture(nil, 'OVERLAY', nil, 7)       -- not what the search looks for
@@ -122,6 +146,7 @@ end
 
 function S.Place(cell, window, x, y)
     local btn = cell.button
+    fit(cell)
     btn:ClearAllPoints()
     btn:SetPoint('TOPLEFT', window, 'TOPLEFT', x, y)
     -- the template has a fixed frame level that does not follow the window
@@ -152,7 +177,9 @@ function S.QualityColor(quality)
 end
 function S.PaintBorder(cell)
     local c = cell.id and B.Get('qualityBorders') and S.QualityColor(cell.quality)
-    if c then paintEdge(cell, c.r, c.g, c.b, QUALITY_PX) else paintEdge(cell, EDGE[1], EDGE[2], EDGE[3], EDGE_PX) end
+    if cell.id and cell.questItem then paintEdge(cell, QUEST[1], QUEST[2], QUEST[3])
+    elseif c then paintEdge(cell, c.r, c.g, c.b)
+    else paintEdge(cell, EDGE[1], EDGE[2], EDGE[3]) end
 end
 function S.PaintCooldown(cell)
     local btn = cell.button
@@ -184,12 +211,13 @@ function S.Paint(cell)
     if count > 1 then btn.Count:SetText(count); btn.Count:Show() else btn.Count:Hide() end
     S.PaintLock(cell, info or false)
     S.PaintSearch(cell, info or false)
+    local quest = info and C_Container.GetContainerItemQuestInfo(bag, slot) or nil
+    cell.questItem = quest and (quest.isQuestItem or quest.questID) and true or false
+    cell.quest:SetShown(quest and quest.questID and not quest.isActive and true or false)
+    cell.new:SetShown(info and C_NewItems and C_NewItems.IsNewItem and C_NewItems.IsNewItem(bag, slot) and true or false)
     S.PaintBorder(cell)
     S.PaintCooldown(cell)
-    -- quest, new item and (at a vendor) junk marks: the template's own, they store nothing
-    local quest = C_Container.GetContainerItemQuestInfo(bag, slot)
-    btn:UpdateQuestItem(quest and quest.isQuestItem, quest and quest.questID, quest and quest.isActive)
-    btn:UpdateNewItem(cell.quality)
+    -- at a vendor: the template's own junk mark, it stores nothing
     btn:UpdateJunkItem(cell.quality, info and info.hasNoValue)
     -- the tooltip of the slot under the mouse follows its item
     if GameTooltip and GameTooltip:GetOwner() == btn then

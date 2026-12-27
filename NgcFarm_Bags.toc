@@ -2,7 +2,7 @@
 ## Title: NgcFarm Bags
 ## Notes: NgcFarm module: all your bags in one window with the Reagent Bag in its own row, item quality borders, items shown by type, search, keyring and gold.
 ## Author: msngc
-## Version: 0.2.0
+## Version: 0.3.0
 ## Dependencies: NgcFarm
 ## IconTexture: Interface\AddOns\NgcFarm_Bags\Media\bags
 ## X-NgcFarm-Module: bags

@@ -8,11 +8,14 @@ local function call(name) calls[name] = (calls[name] or 0) + 1 end
 
 local F = {}
 F.__index = function(_, k) return F[k] end
-for _, k in ipairs({'SetAllPoints', 'ClearAllPoints', 'SetColorTexture', 'SetVertexColor', 'SetTexCoord', 'SetAlpha', 'SetFont', 'SetBackdrop',
+for _, k in ipairs({'SetAllPoints', 'ClearAllPoints', 'SetVertexColor', 'SetTexCoord', 'SetAlpha', 'SetFont', 'SetBackdrop',
     'SetBackdropColor', 'SetBackdropBorderColor', 'SetJustifyH', 'SetTextColor', 'SetFrameStrata', 'SetClampedToScreen', 'SetMovable', 'EnableMouse',
     'RegisterForDrag', 'RemoveMaskTexture', 'StartMoving', 'StopMovingOrSizing', 'Raise', 'SetOwner', 'UpdateQuestItem', 'UpdateNewItem',
     'UpdateJunkItem', 'AddLine', 'RegisterForClicks', 'ClearFocus'}) do F[k] = function() end end
+function F:SetColorTexture(...) self.color = {...} end
 function F:SetScript(k, v) self.scripts[k] = v end
+function F:HookScript(k, fn) self.hooks = self.hooks or {}; self.hooks[k] = fn end
+function F:GetEffectiveScale() return SCALE or 1 end
 function F:RegisterEvent(e) self.events[e] = true end
 function F:SetPoint(...) self.point = {...} end
 function F:SetSize(w, h) self.w, self.h = w, h end
@@ -55,11 +58,12 @@ function CreateFrame(kind, name, parent, template)
         assert(kind == 'ItemButton', 'the template is for ItemButton')
         assert(not combat, 'item button made in combat')
         buttons = buttons + 1
-        for _, k in ipairs({'icon', 'Count', 'Cooldown', 'Mask', 'normalTexture', 'pushedTexture', 'highlightTexture'}) do rawset(f, k, CreateFrame('Texture', nil, f)) end
+        for _, k in ipairs({'icon', 'Count', 'Cooldown', 'Mask', 'normalTexture', 'pushedTexture', 'highlightTexture',
+            'IconBorder', 'IconQuestTexture', 'NewItemTexture', 'BattlepayItemTexture', 'flash'}) do rawset(f, k, CreateFrame('Texture', nil, f)) end
         rawset(f, 'UpdateTooltip', function() call('UpdateTooltip') end)
         f.shown = false
         -- from here on a write into the button's table by the addon is an error (taint); the mock's own fields are allowed
-        local own = {shown = true, point = true, w = true, h = true, id = true, level = true, parent = true}
+        local own = {hooks = true, shown = true, point = true, w = true, h = true, id = true, level = true, parent = true}
         local data = f
         f = setmetatable({}, {__index = data, __newindex = function(_, k, v)
             assert(own[k], 'wrote a field into an item button: ' .. tostring(k)); rawset(data, k, v) end})
@@ -108,14 +112,14 @@ C_Container = {
         if it then return {itemID = it.id, iconFileID = it.id, stackCount = it.count, isFiltered = (SEARCH or '') ~= '' and SEARCH ~= tostring(it.id), isLocked = it.locked or false, quality = ITEMS[it.id][3], hyperlink = 'x'} end
     end,
     GetContainerItemCooldown = function(b, s) local it = bags[b][s]; if it and it.cd then return 90, it.cd, 1 end return 0, 0, 1 end,
-    GetContainerItemQuestInfo = function() return {isQuestItem = false, isActive = false} end,
+    GetContainerItemQuestInfo = function(b, s) local it = bags[b][s]; return it and it.quest or {isQuestItem = false, isActive = false} end,
     SortBags = function() call('SortBags') end,
     ContainerIDToInventoryID = function(b) return 30 + b end,
     SetItemSearch = function(s) SEARCH = s end,
 }
 for _, k in ipairs({'PickupContainerItem', 'SplitContainerItem', 'UseContainerItem'}) do C_Container[k] = function() error('the addon moved or used an item: ' .. k) end end
 C_Item = {GetItemInfoInstant = function(id) local i = ITEMS[id]; return id, '', '', '', 1, i[1], i[2] end}
-C_NewItems = {RemoveNewItem = function() call('RemoveNewItem') end}
+C_NewItems = {IsNewItem = function(b, s) return bags[b][s] ~= nil and bags[b][s].new or false end, RemoveNewItem = function() call('RemoveNewItem') end}
 local green = {r = 0, g = 1, b = 0}
 ColorManager = {GetColorDataForBagItemQuality = function(q) if q and q >= 1 then return green end end}
 C_ActionBar = {ShouldShowKeyring = function() return true end}
@@ -187,13 +191,13 @@ end
 -- NgcFarm's module API
 NgcFarmDB = {}
 local registered
-local THEME = {bg = {0, 0, 0, 1}, side = {0, 0, 0, 1}, card = {0, 0, 0, 1}, line = {0, 0, 0, 1}, dim = {.5, .5, .5}}
+local THEME = {bg = {0, 0, 0, 1}, side = {0, 0, 0, 1}, card = {0, 0, 0, 1}, line = {0, 0, 0, 1}, control = {0, 0, 0, 1}, controlEdge = {.2, .2, .2, 1}, dim = {.5, .5, .5}}
 NgcFarmAPI = {
     DB = function(id) NgcFarmDB.modules = NgcFarmDB.modules or {}; NgcFarmDB.modules[id] = NgcFarmDB.modules[id] or {}; return NgcFarmDB.modules[id] end,
     Open = function(id) call('open:' .. id) return true end,
     RegisterModule = function(m) registered = m end,
     Money = function(c) return c .. 'c' end,
-    UI = {THEME = THEME, GOLD = {1, 1, 0}, skin = function() end, tooltip = function() end,
+    UI = {THEME = THEME, GOLD = {1, 1, 0}, skin = function(f, bg, edge) f.skinEdge = edge end, tooltip = function() end,
         label = function(p, t) local f = CreateFrame('FontString', nil, p); f.text = t; return f end,
         button = function(p, t, x, y, w, fn) local f = CreateFrame('Button', nil, p); f.text = t; f:SetScript('OnClick', fn); return f end,
         edit = function(p) return CreateFrame('EditBox', nil, p) end,
@@ -278,9 +282,70 @@ end)
 test('quality borders on and off', function()
     put(0, 1, 11); ToggleAllBags()
     local e = S.Get(0, 1).edges[1]; local free = S.Get(0, 2).edges[1]
-    assert(e.h == 2 and free.h == 1)
-    B.Set('qualityBorders', false); assert(e.h == 1)
-    B.Set('qualityBorders', true); assert(e.h == 2)
+    assert(e.color[2] == 1 and e.color[1] == 0 and free.color[1] < .3, 'green instead of the neutral one')
+    B.Set('qualityBorders', false); assert(e.color[1] == free.color[1] and e.color[2] == free.color[2])
+    B.Set('qualityBorders', true); assert(e.color[2] == 1 and e.h == 1 and free.h == 1, 'the same width')
+end)
+test('one border: quest gold in its place, small marks, no frames of the template', function()
+    put(0, 1, 12); bags[0][1].quest = {isQuestItem = true, questID = 5, isActive = false}
+    put(0, 2, 11); bags[0][2].new = true; ToggleAllBags()
+    local c, n = S.Get(0, 1), S.Get(0, 2)
+    assert(#c.edges == 4 and c.edges[1].color[1] == 1 and c.edges[1].color[3] == 0 and c.quest.shown and not c.new.shown)
+    assert(n.new.shown and not n.quest.shown); n.button.hooks.OnEnter(); assert(not n.new.shown)
+    for _, k in ipairs({'IconBorder', 'IconQuestTexture', 'NewItemTexture', 'BattlepayItemTexture', 'flash'}) do assert(not c.button[k].shown, k) end
+    put(0, 1, nil); changed(0); assert(c.edges[1].color[1] < .3 and not c.quest.shown)
+end)
+test('borders and gaps are whole pixels at any scale', function()
+    PixelUtil = {GetNearestPixelSize = function(v, scale, min) local f = 768 / 1080
+        local n = math.floor(v * scale / f + .5); if min and n < min then n = min end return n * f / scale end}
+    SCALE = .64; put(0, 1, 10); put(0, 2, 11); ToggleAllBags()
+    local function px(v) return v * SCALE / (768 / 1080) end
+    local function whole(v) return math.abs(px(v) - math.floor(px(v) + .5)) < 1e-6 end
+    local a, b = S.Get(0, 1), S.Get(0, 2)
+    assert(math.abs(px(a.edges[1].h) - 1) < 1e-6 and math.abs(px(a.edges[3].w) - 1) < 1e-6)
+    assert(whole(a.button.w) and whole(b.button.point[4] - a.button.point[4]))
+    PixelUtil, SCALE = nil, nil; fire('UI_SCALE_CHANGED'); assert(a.edges[1].h == 1 and a.button.w == 37, 'redrawn')
+end)
+test('groups: same type together, a gap between types, every slot once and real', function()
+    put(0, 1, 13); put(0, 2, 11); put(0, 3, 10); put(0, 4, 11); put(0, 5, 14); put(1, 1, 15); put(1, 2, 12)
+    ToggleAllBags()
+    local step, at, groups = S.size + 4, {}, {}
+    for i, e in ipairs(W.order) do
+        local c = S.Get(e.bag, e.slot); local x, y = c.button.point[4], c.button.point[5]
+        assert(c.button:GetID() == e.slot and c.button:GetParent():GetID() == e.bag and c.button:IsShown())
+        assert(not at[x .. ':' .. y], 'two slots in one place'); at[x .. ':' .. y] = true
+        assert(x >= 10 and x + S.size <= W.frame.w - 10 + .01, 'inside the window')
+        local p = W.order[i - 1]
+        if p then
+            local pc = S.Get(p.bag, p.slot).button.point
+            if p.group == e.group then assert((x - pc[4] == step and y == pc[5]) or (x == 10 and pc[5] - y == step), 'together')
+            else assert((x - pc[4] == step + 12 and y == pc[5]) or (x == 10 and pc[5] - y == step + 12), 'the gap') end
+        end
+        groups[e.group] = true
+    end
+    local n = 0; for _ in pairs(groups) do n = n + 1 end
+    assert(n == 6 and #W.order == 22, 'weapon, armor, consumable, trade goods, gray, free: ' .. n)
+    B.Set('categoryGap', 'large')
+    local a, b = S.Get(0, 3).button.point, S.Get(0, 2).button.point; assert(b[4] - a[4] == step + 20 and a[5] == b[5])
+    B.Set('categoryGap', 'huge'); assert(B.Get('categoryGap') == 'large')
+end)
+test('a big group over several rows, the next one below it', function()
+    size[1] = 30; for s = 1, 25 do put(1, s, 13) end; put(0, 1, 14); changed(0, 1); ToggleAllBags()
+    local last, grey = S.Get(1, 25).button.point, S.Get(0, 1).button.point
+    assert(W.columns < 25 and grey[4] == 10 and last[5] - grey[5] == S.size + 4 + 12)
+    assert(-S.Get(0, 16).button.point[5] + S.size < W.frame.h)
+end)
+test('By type switch: at once, saved, shows its state, page follows', function()
+    put(0, 1, 13); put(0, 2, 10); ToggleAllBags(); local t = W.frame.types
+    local on = t.skinEdge; assert(head(2) == '10 13')
+    t.scripts.OnClick()
+    assert(head(2) == '13 10' and NgcFarmDB.modules.bags.organize == false and t.skinEdge ~= on)
+    local a, b = S.Get(0, 1).button.point, S.Get(0, 2).button.point; assert(b[4] - a[4] == S.size + 4, 'plain grid')
+    assert(not calls.SortBags); t.scripts.OnClick(); assert(head(2) == '10 13' and t.skinEdge == on)
+end)
+test('grouping never touches the Reagent Bag', function()
+    size[5] = 6; for s, id in ipairs({15, 10, 14, 11}) do put(5, s, id) end; changed(5); ToggleAllBags()
+    for s = 2, 6 do assert(S.Get(5, s).button.point[4] - S.Get(5, s - 1).button.point[4] == S.size + 4) end
 end)
 test('count, lock, cooldown, tooltip', function()
     put(0, 1, 12, 7); bags[0][1].cd = 30; ToggleAllBags()
@@ -410,6 +475,7 @@ test('settings page', function()
     local page = CreateFrame('Frame'); registered.Build(page, NgcFarmAPI)
     local t = page.toggles.organize; assert(t.checked == true); t.checked = false; t.scripts.OnClick(t)
     assert(B.Get('organize') == false and page.toggles.replace.checked == true)
+    local g = page.toggles.categoryGap; assert(g.text == 'Medium'); g.scripts.OnClick(g); assert(g.text == 'Large' and B.Get('categoryGap') == 'large')
     registered.OnShow(page); assert(page.status.text:find('in place of', 1, true))
 end)
 

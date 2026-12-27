@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (2026-12-27)
+- Slots: one border, one screen pixel wide at any UI scale; the quality color replaces the gray one. No
+  bevel, glow or second frame. Quest items have a gold border, new items a small gold square.
+- **By type** switch in the toolbar: item types in groups, on or off.
+- A gap between the groups, small, medium or large (settings).
+
 ## 0.2.0 (2026-12-27)
 - Search box (Blizzard's item search).
 - Bottom bar: the bags put on, the keyring, free slots and gold.

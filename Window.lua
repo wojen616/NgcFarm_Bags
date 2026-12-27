@@ -1,5 +1,6 @@
 local _, ns = ...
--- The bags window: toolbar (NgcFarm, Sort, Close), search, the regular slots in one grid, the keyring
+-- The bags window: toolbar (NgcFarm, Sort, By type, Close), search, the regular slots in one grid
+-- or in groups by item type, the keyring
 -- while it is opened, the Reagent Bag in its own row at the bottom, the footer (Footer.lua).
 --  * Closed: bag events only mark bags as changed; nothing is drawn.
 --  * Open: only the slots of the bags that changed are drawn again, once per burst of events.
@@ -90,15 +91,24 @@ function W.Create()
     f.main.icon:SetTexture('Interface\\AddOns\\NgcFarm\\Media\\icon')
     hover(f.main, 'NgcFarm', {'Open the NgcFarm window.'})
 
-    f.sort = kit().button(bar, 'Sort', 0, 0, 90, function()
+    f.sort = kit().button(bar, 'Sort', 0, 0, 84, function()
         local ok, why = B.Sort()
         if not ok then B.Say(why) end
     end)
-    f.sort:ClearAllPoints(); f.sort:SetPoint('CENTER', bar, 'CENTER', 0, 0)
+    f.sort:ClearAllPoints(); f.sort:SetPoint('CENTER', bar, 'CENTER', -51, 0)
     hover(f.sort, 'Sort', function()
         local ok, why = B.CanSort()
         if not ok then return {{why, warn = true}} end
         return {"Blizzard's bag sorting."}
+    end)
+
+    -- a switch, not an action: lit with a gold square while on
+    f.types = kit().button(bar, 'By type', 0, 0, 96, function() B.Set('organize', not B.Get('organize')) end)
+    f.types:ClearAllPoints(); f.types:SetPoint('CENTER', bar, 'CENTER', 45, 0)
+    f.types.lamp = f.types:CreateTexture(nil, 'ARTWORK')
+    f.types.lamp:SetSize(7, 7); f.types.lamp:SetPoint('LEFT', 10, 0)
+    hover(f.types, 'Organize by item type', function()
+        return {B.Get('organize') and 'On: item types in groups.' or 'Off: bag order.', 'No item is moved.'}
     end)
 
     f.close = kit().button(bar, '|cffff3b3bx|r', 0, 0, 30, function() W.Close() end)
@@ -130,6 +140,7 @@ function W.Create()
     f:SetScript('OnHide', W.OnHide)
     W.Anchor()
     W.UpdateSort()
+    W.UpdateTypes()
     -- ConsolePort: its cursor can move over this window (it wants OnShow / OnHide set before)
     if type(ConsolePort) == 'table' and ConsolePort.AddInterfaceCursorFrame then ConsolePort:AddInterfaceCursorFrame(f) end
     return f
@@ -139,6 +150,15 @@ function W.UpdateSort(fight)
     if not W.frame then return end
     if fight == nil then fight = B.InCombat() end
     W.frame.sort:SetAlpha(fight and .4 or 1)
+end
+
+function W.UpdateTypes()
+    if not W.frame then return end
+    local T, g, b = theme(), kit().GOLD, W.frame.types
+    local on = B.Get('organize')
+    kit().skin(b, on and {g[1] * .28, g[2] * .28, g[3] * .28, 1} or T.control, on and g or T.controlEdge)
+    b:SetText((on and '|cffffffff' or '|cff8a8a90') .. '   By type|r')
+    if on then b.lamp:SetColorTexture(g[1], g[2], g[3], 1) else b.lamp:SetColorTexture(.3, .3, .32, 1) end
 end
 
 ---------------------------------------------------------------------------------------------
@@ -161,9 +181,11 @@ function W.Sizes()
 end
 function W.Layout()
     local f = W.frame
+    S.Measure(f)
     S.Ensure(f)
     S.Begin()
-    local step = S.SIZE + GAP
+    local gap = S.Snap(GAP, f, 1)
+    local step = S.size + gap
     local order = B.Order()
     local function slotsOf(bags)
         local list = {}
@@ -179,7 +201,26 @@ function W.Layout()
         end
         return top - math.ceil(#list / columns) * step
     end
-    local y = grid(order, -BAR - SEARCH - PAD + 2)
+    -- Each group together, the next one beside it when it fits into the row, or below; between them the
+    -- category gap, in both directions.
+    local function groups(list, top)
+        local between, width = S.Snap(B.GAPS[B.Get('categoryGap')], f, 1), columns * step - gap
+        local x, i = 0, 1
+        while i <= #list do
+            local n = 1
+            while list[i + n] and list[i + n].group == list[i].group do n = n + 1 end
+            if x > 0 and x + n * step - gap > width + .01 then x, top = 0, top - step - between end
+            for k = 0, n - 1 do
+                local cell = S.Get(list[i + k].bag, list[i + k].slot)
+                if cell then S.Place(cell, f, PAD + x + k % columns * step, top - math.floor(k / columns) * step) end
+            end
+            top = top - (math.ceil(n / columns) - 1) * step
+            x = x + n * step + between      -- past the width after several rows
+            i = i + n
+        end
+        return #list > 0 and top - step or top
+    end
+    local y = (B.Get('organize') and groups or grid)(order, -BAR - SEARCH - PAD + 2)
     local function section(s, list)
         s.rule:SetShown(#list > 0); s.title:SetShown(#list > 0)
         if #list == 0 then return end
@@ -192,7 +233,7 @@ function W.Layout()
     section(f.keyring, W.KeyringShown() and slotsOf(B.BagIds().keyring) or {})
     section(f.reagent, reagent)
     S.End()
-    f:SetSize(PAD * 2 + columns * step - GAP, -y - GAP + PAD + FOOT)
+    f:SetSize(PAD * 2 + columns * step - gap, -y - gap + PAD + FOOT)
     W.order, W.columns, W.reagentSlots, W.sizes = order, columns, #reagent, W.Sizes()
 end
 function W.Rebuild()
@@ -215,6 +256,7 @@ function W.Hide() if W.IsShown() then W.frame:Hide() end end
 function W.OnShow()
     B.Sound('IG_BACKPACK_OPEN')
     W.UpdateSort()
+    W.UpdateTypes()
     W.Rebuild()
 end
 function W.OnHide(self)
@@ -288,6 +330,8 @@ function handlers.GET_ITEM_INFO_RECEIVED(id)        -- the quality of an item wa
     S.Each(function(cell) if cell.id == id and not cell.quality then W.dirty[cell.bag] = true; W.Soon() end end)
 end
 function handlers.INVENTORY_SEARCH_UPDATE() if W.IsShown() then S.Each(function(cell) S.PaintSearch(cell) end) end end
+local function rescaled() W.Rebuild() end
+handlers.UI_SCALE_CHANGED, handlers.DISPLAY_SIZE_CHANGED = rescaled, rescaled
 function handlers.PLAYER_MONEY() if W.IsShown() then B.Footer.Paint() end end
 function handlers.PLAYER_REGEN_DISABLED() W.UpdateSort(true) end
 function handlers.PLAYER_REGEN_ENABLED()
@@ -302,5 +346,6 @@ W.events = events
 
 B.OnChange(function(what)
     if what == 'qualityBorders' then S.Each(S.PaintBorder)
-    elseif what == 'organize' then W.Rebuild() end
+    elseif what == 'organize' then W.UpdateTypes(); W.Rebuild()
+    elseif what == 'categoryGap' then W.Rebuild() end
 end)

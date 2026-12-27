@@ -8,10 +8,11 @@ local _, ns = ...
 --   UI.lua        the settings page in the NgcFarm window, module registration, chat commands
 -- Checked against Blizzard's UI source of the client (wow-ui-source, branch forever, 1.60.1.71619).
 --
--- "Organize by item type" is only the order in which the slots are DRAWN. This addon never moves an
+-- "Organize by item type" is only where the slots are DRAWN (groups with a gap between them); each
+-- button stays the button of its own real slot. This addon never moves an
 -- item: no pick up, no swap, no sort of its own, so it cannot loop and cannot touch the Reagent Bag.
 -- Items move only by the player's hand or by Blizzard's sort (the Sort button).
-local B = {VERSION = '0.2.0'}
+local B = {VERSION = '0.3.0'}
 ns.B = B
 _G.NgcFarmBags = B
 
@@ -39,9 +40,12 @@ end
 ---------------------------------------------------------------------------------------------
 B.DEFAULTS = {
     qualityBorders = true,      -- slot border in the item's quality colour
-    organize = true,            -- show the regular bags by item type
+    organize = true,            -- show the regular bags by item type, in groups
+    categoryGap = 'medium',     -- space between the groups: a key of B.GAPS
     replace = 'auto',           -- in place of Blizzard's bags: 'auto' (unless another bag addon runs), true, false
 }
+B.GAPS = {small = 6, medium = 12, large = 20}      -- on top of the space between slots
+B.GAP_ORDER = {'small', 'medium', 'large'}
 local fallback = {}
 function B.DB()
     if API and API.DB then return API.DB('bags') end
@@ -50,6 +54,7 @@ end
 function B.Get(key)
     local v = B.DB()[key]
     local d = B.DEFAULTS[key]
+    if key == 'categoryGap' then return B.GAPS[v] and v or d end
     if type(v) == 'boolean' then return v end
     return d
 end
@@ -63,7 +68,10 @@ function B.Notify(what)
 end
 function B.Set(key, value)
     if B.DEFAULTS[key] == nil then return end
-    B.DB()[key] = value and true or false
+    if key == 'categoryGap' then
+        if not B.GAPS[value] then return end
+        B.DB()[key] = value
+    else B.DB()[key] = value and true or false end
     B.Notify(key)
 end
 
@@ -123,17 +131,24 @@ end
 ---------------------------------------------------------------------------------------------
 -- The order of the regular slots.
 ---------------------------------------------------------------------------------------------
--- Item classes in the order shown; a class not listed comes after these. Grey items come last.
-local CLASS_ORDER = {'Weapon', 'Armor', 'Container', 'Quiver', 'Projectile', 'Consumable', 'ItemEnhancement', 'Gem', 'Glyph',
-    'Tradegoods', 'Reagent', 'Recipe', 'Profession', 'Questitem', 'Key', 'Miscellaneous'}
+-- The groups in the order shown, each with its item classes; a class not listed goes to the last one.
+-- After them the grey items, then the free slots.
+local GROUPS = {{'Weapon'}, {'Armor'}, {'Consumable', 'ItemEnhancement'}, {'Tradegoods', 'Reagent', 'Gem'},
+    {'Recipe', 'Glyph', 'Profession'}, {'Container', 'Quiver', 'Projectile'}, {'Questitem', 'Key'}, {'Miscellaneous'}}
+local JUNK, FREE = #GROUPS + 1, #GROUPS + 2
 local rank
+-- group and place of a class inside it
 local function classRank(classID)
     if not rank then
         rank = {}
         local e = type(Enum) == 'table' and Enum.ItemClass or {}
-        for i, name in ipairs(CLASS_ORDER) do if e[name] then rank[e[name]] = i end end
+        for g, names in ipairs(GROUPS) do
+            for i, name in ipairs(names) do if e[name] then rank[e[name]] = {g, i} end end
+        end
     end
-    return rank[classID] or 100 + (classID or 100)
+    local r = rank[classID]
+    if r then return r[1], r[2] end
+    return #GROUPS, 100 + (classID or 100)
 end
 -- class and subclass of an item id: GetItemInfoInstant needs no item data from the server.
 local types = {}
@@ -142,16 +157,16 @@ local function itemType(id)
     if t then return t end
     local _, _, _, _, _, classID, subID = C_Item.GetItemInfoInstant(id)
     classID, subID = num(classID), num(subID)
-    if not classID then return {class = 1000, sub = 0} end
-    t = {class = classRank(classID), sub = subID or 0}
+    if not classID then return {group = #GROUPS, class = 1000, sub = 0} end
+    local group, class = classRank(classID)
+    t = {group = group, class = class, sub = subID or 0}
     types[id] = t
     return t
 end
 
 local function before(a, b)
-    if (a.id == nil) ~= (b.id == nil) then return b.id == nil end          -- free slots last
+    if a.group ~= b.group then return a.group < b.group end
     if a.id then
-        if a.junk ~= b.junk then return b.junk end
         if a.class ~= b.class then return a.class < b.class end
         if a.sub ~= b.sub then return a.sub < b.sub end
         if a.quality ~= b.quality then return a.quality > b.quality end
@@ -161,19 +176,19 @@ local function before(a, b)
     if a.bag ~= b.bag then return a.bag < b.bag end
     return a.slot < b.slot
 end
--- Every slot of the regular bags {bag, slot}, by item type or (organize off) bag by bag.
+-- Every slot of the regular bags {bag, slot}, by item type (with its group) or (organize off) bag by bag.
 function B.Order()
     local list, organize = {}, B.Get('organize')
     for _, bag in ipairs(B.BagIds().regular) do
         for slot = 1, B.NumSlots(bag) do
-            local e = {bag = bag, slot = slot}
+            local e = {bag = bag, slot = slot, group = organize and FREE or nil}
             local info = organize and B.Info(bag, slot) or nil
             local id = info and num(info.itemID)
             if id then
                 local t = itemType(id)
                 e.id, e.class, e.sub = id, t.class, t.sub
                 e.quality, e.count = num(info.quality) or 1, num(info.stackCount) or 1
-                e.junk = e.quality == 0
+                e.group = e.quality == 0 and JUNK or t.group
             end
             list[#list + 1] = e
         end
