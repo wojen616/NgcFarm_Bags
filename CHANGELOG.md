@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (2026-12-28)
+- **Split** button in place of the By type switch: moves the items of the regular bags in order by type, only
+  when clicked. The gaps between the types are shown after it, until the next Sort.
+- The window always shows the slots in their real order.
+- Search looks for the item name only.
+- Settings: Split button on or off; the space between types can be turned off.
+
 ## 0.3.0 (2026-12-27)
 - Slots: one border, one screen pixel wide at any UI scale; the quality color replaces the gray one. No
   bevel, glow or second frame. Quest items have a gold border, new items a small gold square.

@@ -195,7 +195,7 @@ function S.PaintLock(cell, info)
 end
 function S.PaintSearch(cell, info)
     if info == nil then info = B.Info(cell.bag, cell.slot) end
-    cell.dim:SetShown(info and info.isFiltered and true or false)
+    cell.dim:SetShown(info and not B.Window.Matches(info.itemName) and true or false)
 end
 -- Marks the slots of one bag (nil: none).
 function S.MarkBag(bag)

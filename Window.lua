@@ -1,12 +1,12 @@
 local _, ns = ...
--- The bags window: toolbar (NgcFarm, Sort, By type, Close), search, the regular slots in one grid
--- or in groups by item type, the keyring
+-- The bags window: toolbar (NgcFarm, Sort, Split, Close), search, the regular slots in one grid
+-- (after Split with a gap between item categories), the keyring
 -- while it is opened, the Reagent Bag in its own row at the bottom, the footer (Footer.lua).
 --  * Closed: bag events only mark bags as changed; nothing is drawn.
 --  * Open: only the slots of the bags that changed are drawn again, once per burst of events.
---  * The order of the slots is set when the window opens, when a setting or the size of a bag
---    changes and while Blizzard's sort runs. A looted, used or moved item changes only its own
---    slot, so nothing jumps under the mouse.
+--  * The gaps are set when the window opens, after Split or Sort and when a setting or the size of
+--    a bag changes. A looted, used or moved item changes only its own slot, so nothing jumps under
+--    the mouse.
 local B = ns.B
 local S = B.Slots
 local W = {dirty = {}}
@@ -95,27 +95,29 @@ function W.Create()
         local ok, why = B.Sort()
         if not ok then B.Say(why) end
     end)
-    f.sort:ClearAllPoints(); f.sort:SetPoint('CENTER', bar, 'CENTER', -51, 0)
+    f.sort:ClearAllPoints(); f.sort:SetPoint('CENTER', bar, 'CENTER', -45, 0)
     hover(f.sort, 'Sort', function()
         local ok, why = B.CanSort()
         if not ok then return {{why, warn = true}} end
         return {"Blizzard's bag sorting."}
     end)
 
-    -- a switch, not an action: lit with a gold square while on
-    f.types = kit().button(bar, 'By type', 0, 0, 96, function() B.Set('organize', not B.Get('organize')) end)
-    f.types:ClearAllPoints(); f.types:SetPoint('CENTER', bar, 'CENTER', 45, 0)
-    f.types.lamp = f.types:CreateTexture(nil, 'ARTWORK')
-    f.types.lamp:SetSize(7, 7); f.types.lamp:SetPoint('LEFT', 10, 0)
-    hover(f.types, 'Organize by item type', function()
-        return {B.Get('organize') and 'On: item types in groups.' or 'Off: bag order.', 'No item is moved.'}
+    f.split = kit().button(bar, 'Split', 0, 0, 84, function()
+        local ok, why = B.Split.Start()
+        if not ok then B.Say(why) end
+    end)
+    f.split:ClearAllPoints(); f.split:SetPoint('CENTER', bar, 'CENTER', 45, 0)
+    hover(f.split, 'Split', function()
+        local ok, why = B.Split.Can()
+        if not ok then return {{why, warn = true}} end
+        return {'Moves your items in order by type.', 'Not the Reagent Bag or the keyring.'}
     end)
 
     f.close = kit().button(bar, '|cffff3b3bx|r', 0, 0, 30, function() W.Close() end)
     f.close:ClearAllPoints(); f.close:SetPoint('RIGHT', bar, 'RIGHT', -6, 0)
     hover(f.close, 'Close', {})
 
-    -- Blizzard's own item search: name, type, quality...; it dims the bank and the bag buttons too
+    -- by item name; other items are dimmed
     f.search = kit().edit(f, PAD, -BAR - 7, 200)
     f.search:SetPoint('TOPRIGHT', -PAD, -BAR - 7)
     f.search.hint = kit().label(f.search, 'Search', 8, -5, 120, 12)
@@ -123,7 +125,7 @@ function W.Create()
     f.search:SetScript('OnTextChanged', function(self)
         local text = self:GetText() or ''
         self.hint:SetShown(text == '')
-        if text ~= (W.searched or '') then W.searched = text; C_Container.SetItemSearch(text) end
+        W.Search(text)
     end)
     f.search:SetScript('OnEscapePressed', function(self) self:SetText(''); self:ClearFocus() end)
 
@@ -139,26 +141,36 @@ function W.Create()
     f:SetScript('OnShow', W.OnShow)
     f:SetScript('OnHide', W.OnHide)
     W.Anchor()
-    W.UpdateSort()
-    W.UpdateTypes()
+    W.UpdateTools()
     -- ConsolePort: its cursor can move over this window (it wants OnShow / OnHide set before)
     if type(ConsolePort) == 'table' and ConsolePort.AddInterfaceCursorFrame then ConsolePort:AddInterfaceCursorFrame(f) end
     return f
 end
--- Greyed in combat; still hoverable, its tooltip and a click say why.
-function W.UpdateSort(fight)
+-- Sort and Split, greyed when they cannot run; still hoverable, the tooltip and a click say why.
+function W.UpdateTools(fight)
     if not W.frame then return end
     if fight == nil then fight = B.InCombat() end
-    W.frame.sort:SetAlpha(fight and .4 or 1)
+    local stop = fight or B.Split.run
+    W.frame.sort:SetAlpha(stop and .4 or 1)
+    W.frame.split:SetAlpha((stop or not B.Get('split')) and .4 or 1)
 end
 
-function W.UpdateTypes()
-    if not W.frame then return end
-    local T, g, b = theme(), kit().GOLD, W.frame.types
-    local on = B.Get('organize')
-    kit().skin(b, on and {g[1] * .28, g[2] * .28, g[3] * .28, 1} or T.control, on and g or T.controlEdge)
-    b:SetText((on and '|cffffffff' or '|cff8a8a90') .. '   By type|r')
-    if on then b.lamp:SetColorTexture(g[1], g[2], g[3], 1) else b.lamp:SetColorTexture(.3, .3, .32, 1) end
+---------------------------------------------------------------------------------------------
+-- Search: by name, upper and lower case alike (also accented Latin letters, two bytes in UTF-8).
+---------------------------------------------------------------------------------------------
+local function lower(text)
+    return (text:lower():gsub('\195([\128-\150\152-\158])', function(c) return '\195' .. string.char(c:byte() + 32) end))
+end
+W.query = ''
+function W.Matches(name)
+    if W.query == '' then return true end
+    return type(name) == 'string' and lower(name):find(W.query, 1, true) ~= nil
+end
+function W.Search(text)
+    local query = lower(text:match('^%s*(.-)%s*$'))
+    if query == W.query then return end
+    W.query = query
+    if W.IsShown() then S.Each(function(cell) S.PaintSearch(cell) end) end
 end
 
 ---------------------------------------------------------------------------------------------
@@ -220,7 +232,7 @@ function W.Layout()
         end
         return #list > 0 and top - step or top
     end
-    local y = (B.Get('organize') and groups or grid)(order, -BAR - SEARCH - PAD + 2)
+    local y = (B.SplitView() and groups or grid)(order, -BAR - SEARCH - PAD + 2)
     local function section(s, list)
         s.rule:SetShown(#list > 0); s.title:SetShown(#list > 0)
         if #list == 0 then return end
@@ -255,8 +267,7 @@ end
 function W.Hide() if W.IsShown() then W.frame:Hide() end end
 function W.OnShow()
     B.Sound('IG_BACKPACK_OPEN')
-    W.UpdateSort()
-    W.UpdateTypes()
+    W.UpdateTools()
     W.Rebuild()
 end
 function W.OnHide(self)
@@ -329,13 +340,15 @@ function handlers.GET_ITEM_INFO_RECEIVED(id)        -- the quality of an item wa
     if not W.IsShown() then return end
     S.Each(function(cell) if cell.id == id and not cell.quality then W.dirty[cell.bag] = true; W.Soon() end end)
 end
-function handlers.INVENTORY_SEARCH_UPDATE() if W.IsShown() then S.Each(function(cell) S.PaintSearch(cell) end) end end
 local function rescaled() W.Rebuild() end
 handlers.UI_SCALE_CHANGED, handlers.DISPLAY_SIZE_CHANGED = rescaled, rescaled
 function handlers.PLAYER_MONEY() if W.IsShown() then B.Footer.Paint() end end
-function handlers.PLAYER_REGEN_DISABLED() W.UpdateSort(true) end
+function handlers.PLAYER_REGEN_DISABLED()
+    W.UpdateTools(true)
+    B.Split.Finish('combat.')
+end
 function handlers.PLAYER_REGEN_ENABLED()
-    W.UpdateSort(false)
+    W.UpdateTools(false)
     if S.missing then W.all = true; S.missing = nil end
     handlers.BAG_UPDATE_DELAYED()
 end
@@ -346,6 +359,6 @@ W.events = events
 
 B.OnChange(function(what)
     if what == 'qualityBorders' then S.Each(S.PaintBorder)
-    elseif what == 'organize' then W.UpdateTypes(); W.Rebuild()
-    elseif what == 'categoryGap' then W.Rebuild() end
+    elseif what == 'split' then W.UpdateTools(); if not B.Split.run then W.Rebuild() end
+    elseif what == 'view' or what == 'categoryGap' then W.Rebuild() end
 end)

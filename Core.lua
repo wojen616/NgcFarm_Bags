@@ -2,17 +2,16 @@ local _, ns = ...
 -- NgcFarm_Bags: an NgcFarm module that shows the backpack, the bags and the Reagent Bag in one window.
 --   Core.lua      settings, bag ids, the order of the slots, Blizzard's sort
 --   Slots.lua     the item buttons (Blizzard's own template, NgcFarm look)
+--   Split.lua     the Split button: items in order by category, in the bags themselves
 --   Window.lua    the window, its layout and the bag events
 --   Footer.lua    the bottom bar: bags put on, keyring, free slots, gold
 --   Takeover.lua  opens this window in place of Blizzard's bags
 --   UI.lua        the settings page in the NgcFarm window, module registration, chat commands
 -- Checked against Blizzard's UI source of the client (wow-ui-source, branch forever, 1.60.1.71619).
 --
--- "Organize by item type" is only where the slots are DRAWN (groups with a gap between them); each
--- button stays the button of its own real slot. This addon never moves an
--- item: no pick up, no swap, no sort of its own, so it cannot loop and cannot touch the Reagent Bag.
--- Items move only by the player's hand or by Blizzard's sort (the Sort button).
-local B = {VERSION = '0.3.0'}
+-- The window always draws the real slots in their real order; it never shows an item where it is not.
+-- Items move only by the player's hand, by Blizzard's sort (Sort) or by a click on Split.
+local B = {VERSION = '0.4.0'}
 ns.B = B
 _G.NgcFarmBags = B
 
@@ -40,12 +39,12 @@ end
 ---------------------------------------------------------------------------------------------
 B.DEFAULTS = {
     qualityBorders = true,      -- slot border in the item's quality colour
-    organize = true,            -- show the regular bags by item type, in groups
-    categoryGap = 'medium',     -- space between the groups: a key of B.GAPS
+    split = true,               -- the Split button works
+    categoryGap = 'medium',     -- space between the categories after Split: a key of B.GAPS
     replace = 'auto',           -- in place of Blizzard's bags: 'auto' (unless another bag addon runs), true, false
 }
-B.GAPS = {small = 6, medium = 12, large = 20}      -- on top of the space between slots
-B.GAP_ORDER = {'small', 'medium', 'large'}
+B.GAPS = {off = 0, small = 6, medium = 12, large = 20}      -- on top of the space between slots
+B.GAP_ORDER = {'off', 'small', 'medium', 'large'}
 local fallback = {}
 function B.DB()
     if API and API.DB then return API.DB('bags') end
@@ -115,6 +114,12 @@ function B.NumSlots(bag)
 end
 function B.Info(bag, slot) return C_Container.GetContainerItemInfo(bag, slot) end
 
+-- A bag for one kind of item (quiver, soul bag, herb bag...).
+function B.SpecialBag(bag)
+    local _, family = C_Container.GetContainerNumFreeSlots(bag)
+    return (num(family) or 0) ~= 0
+end
+
 -- Free and all slots of a list of bags.
 function B.Space(list)
     local free, slots = 0, 0
@@ -129,71 +134,86 @@ function B.Space(list)
 end
 
 ---------------------------------------------------------------------------------------------
--- The order of the regular slots.
+-- Item categories: from the item class of the game, in this order.
 ---------------------------------------------------------------------------------------------
--- The groups in the order shown, each with its item classes; a class not listed goes to the last one.
--- After them the grey items, then the free slots.
-local GROUPS = {{'Weapon'}, {'Armor'}, {'Consumable', 'ItemEnhancement'}, {'Tradegoods', 'Reagent', 'Gem'},
-    {'Recipe', 'Glyph', 'Profession'}, {'Container', 'Quiver', 'Projectile'}, {'Questitem', 'Key'}, {'Miscellaneous'}}
-local JUNK, FREE = #GROUPS + 1, #GROUPS + 2
+-- A class not listed goes to the last one.
+local CATEGORIES = {{'Weapon'}, {'Armor'}, {'Consumable', 'ItemEnhancement'}, {'Tradegoods', 'Reagent', 'Gem'}, {'Questitem', 'Key'},
+    {'Recipe', 'Glyph', 'Profession'}, {'Container', 'Quiver', 'Projectile'}, {'Miscellaneous'}}
 local rank
--- group and place of a class inside it
+-- category and place of a class inside it
 local function classRank(classID)
     if not rank then
         rank = {}
         local e = type(Enum) == 'table' and Enum.ItemClass or {}
-        for g, names in ipairs(GROUPS) do
-            for i, name in ipairs(names) do if e[name] then rank[e[name]] = {g, i} end end
+        for c, names in ipairs(CATEGORIES) do
+            for i, name in ipairs(names) do if e[name] then rank[e[name]] = {c, i} end end
         end
     end
     local r = rank[classID]
     if r then return r[1], r[2] end
-    return #GROUPS, 100 + (classID or 100)
+    return #CATEGORIES, 100 + (classID or 100)
 end
--- class and subclass of an item id: GetItemInfoInstant needs no item data from the server.
+-- GetItemInfoInstant needs no item data from the server.
 local types = {}
 local function itemType(id)
     local t = types[id]
     if t then return t end
     local _, _, _, _, _, classID, subID = C_Item.GetItemInfoInstant(id)
     classID, subID = num(classID), num(subID)
-    if not classID then return {group = #GROUPS, class = 1000, sub = 0} end
-    local group, class = classRank(classID)
-    t = {group = group, class = class, sub = subID or 0}
+    if not classID then return {category = #CATEGORIES, class = 1000, sub = 0} end
+    local category, class = classRank(classID)
+    t = {category = category, class = class, sub = subID or 0}
     types[id] = t
     return t
 end
-
-local function before(a, b)
-    if a.group ~= b.group then return a.group < b.group end
-    if a.id then
-        if a.class ~= b.class then return a.class < b.class end
-        if a.sub ~= b.sub then return a.sub < b.sub end
-        if a.quality ~= b.quality then return a.quality > b.quality end
-        if a.id ~= b.id then return a.id < b.id end
-        if a.count ~= b.count then return a.count > b.count end
-    end
-    if a.bag ~= b.bag then return a.bag < b.bag end
-    return a.slot < b.slot
+-- What Split orders by; the same items always come out in the same order.
+function B.SortKey(id, bag, slot)
+    local t = itemType(id)
+    local info = B.Info(bag, slot)
+    return {id = id, category = t.category, class = t.class, sub = t.sub, quality = info and num(info.quality) or 1}
 end
--- Every slot of the regular bags {bag, slot}, by item type (with its group) or (organize off) bag by bag.
+function B.Before(a, b)
+    if a.category ~= b.category then return a.category < b.category end
+    if a.class ~= b.class then return a.class < b.class end
+    if a.sub ~= b.sub then return a.sub < b.sub end
+    if a.quality ~= b.quality then return a.quality > b.quality end
+    return a.id < b.id
+end
+
+---------------------------------------------------------------------------------------------
+-- The slots as the window shows them: {bag, slot}, bag by bag. After Split (until the next Sort) each
+-- has a group, and the window leaves a gap where it changes. A free slot between items belongs to the
+-- items before it, the free slots at the end are a group, and so is each bag for one kind of item.
+---------------------------------------------------------------------------------------------
+function B.SplitView() return B.DB().splitView == true and B.Get('split') and B.Get('categoryGap') ~= 'off' end
+function B.SetView(split)
+    B.DB().splitView = split and true or false
+    B.Notify('view')
+end
 function B.Order()
-    local list, organize = {}, B.Get('organize')
+    local list, split = {}, B.SplitView()
+    local special = {}
     for _, bag in ipairs(B.BagIds().regular) do
+        local own = split and B.NumSlots(bag) > 0 and B.SpecialBag(bag)
         for slot = 1, B.NumSlots(bag) do
-            local e = {bag = bag, slot = slot, group = organize and FREE or nil}
-            local info = organize and B.Info(bag, slot) or nil
-            local id = info and num(info.itemID)
-            if id then
-                local t = itemType(id)
-                e.id, e.class, e.sub = id, t.class, t.sub
-                e.quality, e.count = num(info.quality) or 1, num(info.stackCount) or 1
-                e.group = e.quality == 0 and JUNK or t.group
+            local e = {bag = bag, slot = slot}
+            if own then e.group = 'bag' .. bag; special[#special + 1] = e
+            else
+                if split then
+                    local info = B.Info(bag, slot)
+                    local id = info and num(info.itemID)
+                    e.group = id and itemType(id).category or nil
+                end
+                list[#list + 1] = e
             end
-            list[#list + 1] = e
         end
     end
-    if organize then table.sort(list, before) end
+    if split then
+        local last = #list
+        while last > 0 and not list[last].group do list[last].group = 'free'; last = last - 1 end
+        for i = 1, last do list[i].group = list[i].group or (i > 1 and list[i - 1].group or 'free') end
+        for _, e in ipairs(special) do list[#list + 1] = e end
+    end
     return list
 end
 
@@ -204,12 +224,14 @@ B.SORT_SETTLE = 3               -- seconds in which the moves of Blizzard's sort
 function B.CanSort()
     if not (C_Container and type(C_Container.SortBags) == 'function') then return false, 'This game version has no bag sorting.' end
     if B.InCombat() then return false, 'Not in combat.' end
+    if B.Split and B.Split.run then return false, 'Split is running.' end
     return true
 end
 function B.Sort()
     local ok, why = B.CanSort()
     if not ok then return false, why end
     B.Sound('UI_BAG_SORTING_01')
+    B.SetView(false)
     B.sortUntil = B.Now() + B.SORT_SETTLE
     C_Container.SortBags()
     return true

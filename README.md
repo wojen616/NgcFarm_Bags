@@ -6,12 +6,13 @@ in place of Blizzard's bags: same keys, same bag buttons, same vendors and bank.
 
 ## Use
 
-- **Toolbar**, left to right: the NgcFarm icon opens the NgcFarm window (or brings it to the front), **Sort** runs
-  Blizzard's own bag sorting (not in combat), **By type** switches the grouping by item type (lit while on), **x** closes the window. Drag the toolbar to move it.
+- **Toolbar**, left to right: the NgcFarm icon opens the NgcFarm window (or brings it to the front), **Sort**
+  runs Blizzard's own bag sorting, **Split** puts your items in order by type, **x** closes the window. Drag
+  the toolbar to move it.
 - **Items** are Blizzard's own item buttons: tooltip, drag and drop, right-click, splitting, chat links,
   selling and cooldowns work as in Blizzard's bags.
-- **Search** (under the toolbar) is Blizzard's item search; other items are dimmed. Esc clears it, and so
-  does closing the window.
+- **Search** (under the toolbar) looks for the item name, upper or lower case; other items are dimmed. Esc
+  clears it, and so does closing the window.
 - **Bottom bar**: the bags put on (drop a bag to put it on, drag it off to take it off, point at it to
   mark its slots), the **keyring** key, free slots (without the Reagent Bag) and gold.
 - **Keyring**: the key, or the game's own keyring button, shows its row above the Reagent Bag.
@@ -22,16 +23,24 @@ in place of Blizzard's bags: same keys, same bag buttons, same vendors and bank.
 | Setting | Default | What it does |
 |---|---|---|
 | Quality-colored item borders | on | The slot border in Blizzard's color for the item's quality. |
-| Organize by item type | on | Shows items of one type in a group, gray items last. Same as **By type** in the toolbar. |
-| Space between item types | medium | Small, medium or large gap between the groups. |
+| Split button | on | The **Split** button works. |
+| Space between item types | medium | Off, small, medium or large gap between the types after **Split**. |
 | Replace Blizzard bags | on, unless another bag addon is on | Opens this window in place of Blizzard's bags. |
 
 Settings are shared by the account and kept in NgcFarm's saved data (`NgcFarmDB.modules.bags`).
 
-**Organize by item type** changes only where a slot is drawn; every slot stays a real bag slot, so dragging
-items works as usual. It changes only the order on screen: **no item is ever moved**, and the Reagent Bag
-is not part of it. The order is set when the window opens, when a setting or a bag changes, and after
-**Sort**. An item looted while the window is open appears in a free slot and joins its type at the next opening.
+## Split
+
+A click on **Split** moves the items of the backpack and the regular bags: weapons, armor, consumables, trade
+goods, quest items, recipes, bags and ammunition, everything else. Inside a type: by subtype, quality, item.
+It never starts by itself, and it is not Blizzard's **Sort**: they never run together.
+
+- The window then leaves a gap between the types, until the next **Sort**. Every slot on screen is the real
+  bag slot, in its real order, so dragging items works as usual and no bag slot is wasted.
+- Not touched: the Reagent Bag, the keyring and bags for one kind of item (quiver, herb bag...).
+- Items only trade places or go to a free slot. Stacks are neither merged nor split.
+- Locked items, and items the game refuses to move, stay; a chat line says how many.
+- It stops when a fight starts. Click again to go on.
 
 ## Good to know
 

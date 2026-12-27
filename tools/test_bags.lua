@@ -105,19 +105,39 @@ setBags()
 local function put(bag, slot, id, count, locked) bags[bag][slot] = id and {id = id, count = count or 1, locked = locked} or nil end
 C_Container = {
     GetContainerNumSlots = function(b) return size[b] or 0 end,
-    GetContainerNumFreeSlots = function(b) local n = size[b]; for _ in pairs(bags[b]) do n = n - 1 end return n, 0 end,
+    GetContainerNumFreeSlots = function(b) local n = size[b]; for _ in pairs(bags[b]) do n = n - 1 end return n, FAMILY and FAMILY[b] or 0 end,
     GetContainerItemInfo = function(b, s)
         call('info')
         local it = bags[b][s]
-        if it then return {itemID = it.id, iconFileID = it.id, stackCount = it.count, isFiltered = (SEARCH or '') ~= '' and SEARCH ~= tostring(it.id), isLocked = it.locked or false, quality = ITEMS[it.id][3], hyperlink = 'x'} end
+        if it then return {itemID = it.id, iconFileID = it.id, stackCount = it.count, itemName = NAMES and NAMES[it.id] or 'Item ' .. it.id, isLocked = it.locked or false, quality = ITEMS[it.id][3], hyperlink = 'x'} end
     end,
     GetContainerItemCooldown = function(b, s) local it = bags[b][s]; if it and it.cd then return 90, it.cd, 1 end return 0, 0, 1 end,
     GetContainerItemQuestInfo = function(b, s) local it = bags[b][s]; return it and it.quest or {isQuestItem = false, isActive = false} end,
     SortBags = function() call('SortBags') end,
     ContainerIDToInventoryID = function(b) return 30 + b end,
-    SetItemSearch = function(s) SEARCH = s end,
 }
-for _, k in ipairs({'PickupContainerItem', 'SplitContainerItem', 'UseContainerItem'}) do C_Container[k] = function() error('the addon moved or used an item: ' .. k) end end
+for _, k in ipairs({'SplitContainerItem', 'UseContainerItem'}) do C_Container[k] = function() error('the addon used an item: ' .. k) end end
+-- The server: a drop locks both slots; after DELAY they trade places (the same item would merge).
+local held, DELAY, REFUSE, moves
+function C_Container.PickupContainerItem(b, s)
+    assert(b >= 0 and b <= 4, 'only the regular bags are touched: ' .. b)
+    assert(not combat, 'moved in combat'); assert(MAY_MOVE, 'moved without a click on Split')
+    local it = bags[b][s]
+    if not held then
+        if it and not it.locked then held = {b, s, it}; it.locked = true end
+        return
+    end
+    local hb, hs, h = held[1], held[2], held[3]
+    if it and it.locked or REFUSE == 'cursor' and h.id == 13 then return end
+    if it then it.locked = true end
+    held = nil; moves = moves + 1
+    C_Timer.After(DELAY, function()
+        h.locked = false; if it then it.locked = false end
+        if REFUSE == 'silent' and (h.id == 13 or it and it.id == 13) then return end
+        assert(not (it and it.id == h.id), 'stacks merged')
+        bags[b][s], bags[hb][hs] = h, it
+    end)
+end
 C_Item = {GetItemInfoInstant = function(id) local i = ITEMS[id]; return id, '', '', '', 1, i[1], i[2] end}
 C_NewItems = {IsNewItem = function(b, s) return bags[b][s] ~= nil and bags[b][s].new or false end, RemoveNewItem = function() call('RemoveNewItem') end}
 local green = {r = 0, g = 1, b = 0}
@@ -125,7 +145,10 @@ ColorManager = {GetColorDataForBagItemQuality = function(q) if q and q >= 1 then
 C_ActionBar = {ShouldShowKeyring = function() return true end}
 function GetKeyRingSize() return math.min(size[-1], 4) end
 local cursor, money = false, 12345
-function CursorHasItem() return cursor end
+function CursorHasItem() return cursor or held ~= nil end
+function GetCursorInfo() if cursor or held then return 'item' end end
+function ClearCursor() if held then held[3].locked = false; held = nil end end
+function UnitIsDeadOrGhost() return DEAD or false end
 function PutItemInBag(inv) call('put:' .. inv) end
 function PickupBagFromSlot(inv) call('pickup:' .. inv) end
 function PutKeyInKeyRing() call('putkey') end
@@ -206,7 +229,7 @@ NgcFarmAPI = {
 SlashCmdList.NGCFARM = function(a) call('ngcfarm:' .. a) end
 
 local ns = {}
-for _, name in ipairs({'Core.lua', 'Slots.lua', 'Footer.lua', 'Window.lua', 'Takeover.lua', 'UI.lua'}) do assert(loadfile(name))('NgcFarm_Bags', ns) end
+for _, name in ipairs({'Core.lua', 'Slots.lua', 'Footer.lua', 'Split.lua', 'Window.lua', 'Takeover.lua', 'UI.lua'}) do assert(loadfile(name))('NgcFarm_Bags', ns) end
 local B = ns.B
 local S, W, T = B.Slots, B.Window, B.Takeover
 local function fire(event, ...) if W.events.events[event] then W.events.scripts.OnEvent(W.events, event, ...) end end
@@ -215,9 +238,22 @@ local function head(n) return table.concat({unpack(order(), 1, n)}, ' ') end
 local function changed(...) for _, b in ipairs({...}) do fire('BAG_UPDATE', b) end fire('BAG_UPDATE_DELAYED'); step() end
 
 local tests = {}
+-- Click Split and let it run; returns the ids slot by slot.
+local function split(during)
+    MAY_MOVE = true; W.frame.split.scripts.OnClick()
+    for i = 1, 4000 do if not B.Split.run then break end; if during then during(i) end; step() end
+    assert(not B.Split.run, 'it ends'); MAY_MOVE = false; assert(not held, 'nothing left on the cursor')
+end
+local function ids(bag) local o = {}; for s = 1, size[bag] do o[s] = bags[bag][s] and bags[bag][s].id or 0 end return table.concat(o, ' ') end
+local function census()
+    local n = {}
+    for b = -1, 5 do for _, it in pairs(bags[b]) do n[#n + 1] = it.id .. 'x' .. it.count end end
+    table.sort(n); return table.concat(n, ' ')
+end
 local function test(name, fn) tests[#tests + 1] = {name, fn} end
 local function reset()
     combat, cursor = false, false; step(10)
+    held, DELAY, REFUSE, moves, MAY_MOVE, FAMILY, NAMES, DEAD = nil, .1, nil, 0, false, nil, nil, nil
     CloseAllBags(); W.Hide(); step(10)
     setBags(); COMBINED = true; loadedAddons = {}; gamepad = false; NgcFarmDB = {}
     T.Apply(); fire('PLAYER_REGEN_ENABLED'); step(10); calls = {}; sounds = {}; chat = {}; GameTooltip.owner = nil
@@ -225,7 +261,7 @@ end
 
 test('registered, defaults on', function()
     assert(registered.id == 'bags' and registered.Build and registered.shortcut.Open)
-    assert(B.Get('qualityBorders') == true and B.Get('organize') == true and T.active)
+    assert(B.Get('qualityBorders') == true and B.Get('split') == true and T.active)
 end)
 test('one window: every regular slot in one grid, the Reagent Bag in its own row below', function()
     size[5] = 12; changed(5)
@@ -239,14 +275,69 @@ test('one window: every regular slot in one grid, the Reagent Bag in its own row
     assert(btn:GetID() == 3 and btn:GetParent():GetID() == 1, 'the ids the template reads')
 end)
 test('no Reagent Bag: no row', function() ToggleAllBags(); assert(W.reagentSlots == 0 and not W.frame.reagent.title:IsShown()) end)
-test('organize: by type, gray last, free slots at the end; off: bag order', function()
-    put(0, 1, 14); put(0, 3, 13, 5); put(0, 9, 12); put(1, 2, 10); put(1, 4, 11); put(0, 2, 13, 20)
-    ToggleAllBags()
-    assert(head(7) == '10 11 12 13 13 14 0', head(7))
-    assert(W.order[4].slot == 2, 'the bigger stack first')
-    B.Set('organize', false)
-    assert(head(4) == '14 13 13 0', head(4))
-    assert(NgcFarmDB.modules.bags.organize == false, 'saved')
+test('Split moves the items in order of category, class, quality; nothing lost, stacks as they were', function()
+    put(0, 1, 14); put(0, 3, 13, 5); put(0, 9, 12); put(1, 2, 10); put(1, 4, 11); put(0, 2, 13, 20); put(0, 16, 15, 3)
+    local before = census(); ToggleAllBags(); split()
+    assert(ids(0) == '10 11 14 12 13 13 15 0 0 0 0 0 0 0 0 0', ids(0)); assert(ids(1) == '0 0 0 0 0 0')
+    assert(census() == before and #chat == 0 and B.DB().splitView == true)
+    local n = moves; split(); assert(moves == n, 'in order already: no move')
+end)
+test('Split: full bags, by trades, few moves, one batch at a time', function()
+    local pool = {15, 13, 12, 14, 11, 10}
+    for s = 1, 16 do put(0, s, pool[s % 6 + 1], s) end; for s = 1, 6 do put(1, s, pool[s], s) end
+    local before = census(); ToggleAllBags(); split()
+    assert(census() == before); assert(moves <= 21, 'at most slots - 1: ' .. moves)
+    local seen, last = {}, nil
+    for b = 0, 1 do for s = 1, size[b] do local id = bags[b][s].id; if id ~= last then assert(not seen[id], 'together'); seen[id] = true; last = id end end end
+    assert(bags[0][1].id == 10 and bags[1][6].id == 15)
+end)
+test('Split: two swapped items are one move', function()
+    put(0, 1, 13); put(0, 2, 10); ToggleAllBags(); split(); assert(moves == 1 and ids(0):find('^10 13'))
+    put(0, 1, 13); put(0, 2, 12); put(0, 3, 10); put(0, 4, 10); moves = 0; split(); assert(moves == 2 and ids(0):find('^10 10 12 13'), moves)
+end)
+test('Split never touches the Reagent Bag, the keyring or a quiver', function()
+    size[5] = 6; size[2] = 4; FAMILY = {[2] = 1}
+    put(5, 1, 15); put(5, 2, 10); put(-1, 1, 13); put(-1, 2, 10); put(2, 1, 13); put(2, 2, 10); put(0, 4, 11); put(0, 5, 10)
+    changed(2, 5); ToggleAllBags(); split()
+    assert(ids(5) == '15 10 0 0 0 0' and ids(-1) == '13 10 0 0' and ids(2) == '13 10 0 0' and ids(0):find('^10 11 0'))
+    assert(W.order[#W.order].bag == 2 and W.order[#W.order].group == 'bag2', 'the quiver is a group of its own')
+end)
+test('Split works around a locked item and says so', function()
+    put(0, 1, 13, 1, true); put(0, 2, 12); put(0, 3, 10); ToggleAllBags(); split()
+    assert(ids(0):find('^13 10 12') and chat[1]:find('1 item could not', 1, true), ids(0))
+end)
+for _, how in ipairs({'cursor', 'silent'}) do
+    test('Split: moves the game refuses (' .. how .. ') do not hang it or lose items', function()
+        put(0, 1, 13); put(0, 2, 12); put(0, 3, 13, 4); put(0, 5, 10); put(0, 6, 11); REFUSE = how
+        local before = census(); ToggleAllBags(); split()
+        assert(census() == before and #chat == 1 and chat[1]:find('stayed', 1, true), chat[1])
+        for _, slots in pairs(bags) do for _, it in pairs(slots) do assert(not it.locked) end end
+    end)
+end
+test('Split stops when a fight starts; refused in one', function()
+    for s = 1, 16 do put(0, s, ({15, 13, 12, 11, 10})[s % 5 + 1]) end
+    local before = census(); ToggleAllBags()
+    split(function(i) if i == 2 then combat = true; fire('PLAYER_REGEN_DISABLED') end end)
+    local n = moves; assert(chat[1]:find('combat', 1, true)); step(5); assert(moves == n and census() == before)
+    MAY_MOVE = true; W.frame.split.scripts.OnClick(); assert(not B.Split.run and #chat == 2)
+end)
+test('Split: loot meanwhile joins in; an item in hand makes it wait, then stop', function()
+    for s = 1, 12 do put(0, s, ({15, 13, 12, 11, 10})[s % 5 + 1]) end; ToggleAllBags()
+    split(function(i) if i == 3 then put(0, 16, 10) end end)
+    assert(ids(0):find('^10 10 10') and #chat == 0, ids(0))
+    put(0, 1, 13); put(0, 5, 10); put(0, 2, 15)
+    split(function(i) if i == 1 then cursor = true end end)
+    assert(chat[1]:find('cursor', 1, true)); cursor = false
+end)
+test('Split only by a click, never with Sort, dead or switched off', function()
+    put(0, 1, 13); put(0, 2, 10); ToggleAllBags(); changed(0); step(5); assert(moves == 0)
+    fire('PLAYER_ENTERING_WORLD'); step(5); assert(moves == 0)
+    DEAD = true; assert(not B.Split.Start()); DEAD = nil
+    B.Set('split', false); assert(not B.Split.Start()); B.Set('split', true)
+    cursor = true; assert(not B.Split.Start()); cursor = false
+    W.frame.sort.scripts.OnClick(); assert(calls.SortBags == 1 and not B.Split.Start()); step(5)
+    MAY_MOVE = true; assert(B.Split.Start()); assert(not B.Sort() and calls.SortBags == 1); assert(not B.Split.Start(), 'one at a time')
+    for _ = 1, 100 do step() end; assert(calls.SortBags == 1 and not B.Split.run)
 end)
 test('the Reagent Bag keeps its order', function()
     size[5] = 4; put(5, 1, 15); put(5, 2, 10); changed(5)
@@ -254,12 +345,11 @@ test('the Reagent Bag keeps its order', function()
     assert(S.Get(5, 1).button.point[4] < S.Get(5, 2).button.point[4])
     for _, e in ipairs(W.order) do assert(e.bag ~= 5) end
 end)
-test('looting changes one slot and never the order; opening again orders', function()
-    put(0, 1, 13); ToggleAllBags()
-    put(0, 5, 10); changed(0)
-    assert(head(1) == '13', 'order kept'); assert(S.Get(0, 5).id == 10, 'item drawn')
-    step(); ToggleAllBags(); step(); ToggleAllBags()
-    assert(head(2) == '10 13', head(2))
+test('the order on screen is the order of the slots; looting never shifts it', function()
+    put(0, 1, 13); put(0, 2, 10); ToggleAllBags(); assert(head(2) == '13 10')
+    split(); assert(head(2) == '10 13'); put(0, 5, 11); changed(0)
+    for i, e in ipairs(W.order) do assert(e.bag * 16 + e.slot == i) end
+    assert(S.Get(0, 5).id == 11 and S.Get(0, 5).button.point[4] - S.Get(0, 4).button.point[4] == S.size + 4)
 end)
 test('only changed bags are drawn, once per burst; nothing while closed', function()
     ToggleAllBags(); step(); calls = {}
@@ -268,15 +358,11 @@ test('only changed bags are drawn, once per burst; nothing while closed', functi
     step(); ToggleAllBags(); step(); calls = {}
     changed(0, 1); assert(not calls.info)
 end)
-test('Sort: Blizzard once, order follows while it settles, refused in combat', function()
-    put(0, 5, 13); ToggleAllBags(); step()
+test('Sort: Blizzard once, refused in combat, ends the gaps', function()
+    put(0, 1, 10); put(0, 2, 13); ToggleAllBags(); split(); assert(W.order[1].group and B.SplitView())
     W.frame.sort.scripts.OnClick()
-    assert(calls.SortBags == 1)
-    put(0, 5, nil); put(0, 1, 13); put(0, 2, 10); changed(0)
-    assert(head(3) == '10 13 0', head(3))
-    step(10); put(0, 3, 11); changed(0)
-    assert(head(3) == '10 13 11', 'settled: no reordering'); assert(calls.SortBags == 1)
-    combat = true; W.frame.sort.scripts.OnClick()
+    assert(calls.SortBags == 1 and not W.order[1].group and moves == 0, 'plain grid, no move of our own')
+    step(10); combat = true; W.frame.sort.scripts.OnClick()
     assert(calls.SortBags == 1 and #chat == 1)
 end)
 test('quality borders on and off', function()
@@ -306,9 +392,9 @@ test('borders and gaps are whole pixels at any scale', function()
     assert(whole(a.button.w) and whole(b.button.point[4] - a.button.point[4]))
     PixelUtil, SCALE = nil, nil; fire('UI_SCALE_CHANGED'); assert(a.edges[1].h == 1 and a.button.w == 37, 'redrawn')
 end)
-test('groups: same type together, a gap between types, every slot once and real', function()
+test('after Split: a gap between types, every slot once and real', function()
     put(0, 1, 13); put(0, 2, 11); put(0, 3, 10); put(0, 4, 11); put(0, 5, 14); put(1, 1, 15); put(1, 2, 12)
-    ToggleAllBags()
+    ToggleAllBags(); split()
     local step, at, groups = S.size + 4, {}, {}
     for i, e in ipairs(W.order) do
         local c = S.Get(e.bag, e.slot); local x, y = c.button.point[4], c.button.point[5]
@@ -324,28 +410,22 @@ test('groups: same type together, a gap between types, every slot once and real'
         groups[e.group] = true
     end
     local n = 0; for _ in pairs(groups) do n = n + 1 end
-    assert(n == 6 and #W.order == 22, 'weapon, armor, consumable, trade goods, gray, free: ' .. n)
+    assert(n == 5 and #W.order == 22, 'weapon, armor, consumable, trade goods, free: ' .. n)
     B.Set('categoryGap', 'large')
-    local a, b = S.Get(0, 3).button.point, S.Get(0, 2).button.point; assert(b[4] - a[4] == step + 20 and a[5] == b[5])
+    local a, b = S.Get(0, 1).button.point, S.Get(0, 2).button.point; assert(b[4] - a[4] == step + 20 and a[5] == b[5])
     B.Set('categoryGap', 'huge'); assert(B.Get('categoryGap') == 'large')
+    B.Set('categoryGap', 'off'); b = S.Get(0, 2).button.point; assert(b[4] - S.Get(0, 1).button.point[4] == step and not W.order[1].group)
+    end)
+test('a used up item leaves its slot in its group', function()
+    put(0, 1, 10); put(0, 2, 11); put(0, 3, 11); put(0, 4, 13); ToggleAllBags(); split()
+    put(0, 2, nil); changed(0); ToggleAllBags(); step(); ToggleAllBags()
+    assert(W.order[2].group == W.order[1].group and W.order[5].group == 'free')
 end)
 test('a big group over several rows, the next one below it', function()
-    size[1] = 30; for s = 1, 25 do put(1, s, 13) end; put(0, 1, 14); changed(0, 1); ToggleAllBags()
-    local last, grey = S.Get(1, 25).button.point, S.Get(0, 1).button.point
-    assert(W.columns < 25 and grey[4] == 10 and last[5] - grey[5] == S.size + 4 + 12)
-    assert(-S.Get(0, 16).button.point[5] + S.size < W.frame.h)
-end)
-test('By type switch: at once, saved, shows its state, page follows', function()
-    put(0, 1, 13); put(0, 2, 10); ToggleAllBags(); local t = W.frame.types
-    local on = t.skinEdge; assert(head(2) == '10 13')
-    t.scripts.OnClick()
-    assert(head(2) == '13 10' and NgcFarmDB.modules.bags.organize == false and t.skinEdge ~= on)
-    local a, b = S.Get(0, 1).button.point, S.Get(0, 2).button.point; assert(b[4] - a[4] == S.size + 4, 'plain grid')
-    assert(not calls.SortBags); t.scripts.OnClick(); assert(head(2) == '10 13' and t.skinEdge == on)
-end)
-test('grouping never touches the Reagent Bag', function()
-    size[5] = 6; for s, id in ipairs({15, 10, 14, 11}) do put(5, s, id) end; changed(5); ToggleAllBags()
-    for s = 2, 6 do assert(S.Get(5, s).button.point[4] - S.Get(5, s - 1).button.point[4] == S.size + 4) end
+    size[1] = 30; for s = 1, 25 do put(1, s, 13) end; put(1, 26, 15, 9); put(0, 1, 11); changed(0, 1); ToggleAllBags(); split()
+    local first, second = S.Get(0, 1).button.point, S.Get(0, 2).button.point
+    assert(bags[1][11].id == 15 and W.columns < 26 and second[4] == 10 and first[5] - second[5] == S.size + 4 + 12, ids(1))
+    assert(-S.Get(1, 30).button.point[5] + S.size < W.frame.h)
 end)
 test('count, lock, cooldown, tooltip', function()
     put(0, 1, 12, 7); bags[0][1].cd = 30; ToggleAllBags()
@@ -427,12 +507,15 @@ test('the Reagent Bag stays below the keyring, in one row up to 18 slots', funct
     for slot = 1, 18 do assert(S.Get(5, slot).button.point[5] == y) end
     assert(y < S.Get(-1, 4).button.point[5] and -y + S.SIZE < W.frame.h)
 end)
-test('search dims the other items and is cleared on close', function()
-    put(0, 1, 10); put(0, 2, 11); ToggleAllBags()
-    W.frame.search:SetText('10'); fire('INVENTORY_SEARCH_UPDATE')
-    assert(SEARCH == '10' and S.Get(0, 2).dim.shown and not S.Get(0, 1).dim.shown and not S.Get(0, 3).dim.shown)
-    put(0, 3, 11); changed(0); assert(S.Get(0, 3).dim.shown, 'a new item too')
-    step(); ToggleAllBags(); assert(SEARCH == ''); step(); ToggleAllBags(); assert(not S.Get(0, 2).dim.shown)
+test('search by name, any case, at once; moves nothing; cleared on close', function()
+    NAMES = {[10] = 'Iron Sword', [11] = '\195\137p\195\169e', [12] = 'Bread'}
+    put(0, 1, 10); put(0, 2, 11); put(0, 3, 12); ToggleAllBags()
+    local function dim() return (S.Get(0, 1).dim.shown and 1 or 0) .. (S.Get(0, 2).dim.shown and 1 or 0) .. (S.Get(0, 3).dim.shown and 1 or 0) end
+    assert(dim() == '000'); W.frame.search:SetText('iRON'); assert(dim() == '011' and not S.Get(0, 4).dim.shown)
+    W.frame.search:SetText('\195\169P'); assert(dim() == '101'); W.frame.search:SetText('%'); assert(dim() == '111')
+    put(0, 4, 12); changed(0); assert(S.Get(0, 4).dim.shown, 'a new item too')
+    W.frame.search:SetText(''); assert(dim() == '000' and moves == 0)
+    W.frame.search:SetText('bread'); step(); ToggleAllBags(); step(); ToggleAllBags(); assert(dim() == '000')
 end)
 test('footer: free slots, gold, bags', function()
     put(0, 1, 10); ToggleAllBags(); local F = B.Footer
@@ -473,8 +556,8 @@ test('position is saved by the bottom right corner', function()
 end)
 test('settings page', function()
     local page = CreateFrame('Frame'); registered.Build(page, NgcFarmAPI)
-    local t = page.toggles.organize; assert(t.checked == true); t.checked = false; t.scripts.OnClick(t)
-    assert(B.Get('organize') == false and page.toggles.replace.checked == true)
+    local t = page.toggles.split; assert(t.checked == true); t.checked = false; t.scripts.OnClick(t)
+    assert(B.Get('split') == false and page.toggles.replace.checked == true)
     local g = page.toggles.categoryGap; assert(g.text == 'Medium'); g.scripts.OnClick(g); assert(g.text == 'Large' and B.Get('categoryGap') == 'large')
     registered.OnShow(page); assert(page.status.text:find('in place of', 1, true))
 end)
