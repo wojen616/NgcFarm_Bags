@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+
+# GitHub release build output
+dist/
+
+# the task description
+inkstrukcje.txt

@@ -1,0 +1,16 @@
+## Interface: 16001
+## Title: NgcFarm Bags
+## Notes: NgcFarm module: all your bags in one window with the Reagent Bag in its own row, item quality borders and items shown by type.
+## Author: msngc
+## Version: 0.1.0
+## Dependencies: NgcFarm
+## IconTexture: Interface\AddOns\NgcFarm_Bags\Media\bags
+## X-NgcFarm-Module: bags
+## X-NgcFarm-Name: Bags
+## X-NgcFarm-Action: Open bags
+
+Core.lua
+Slots.lua
+Window.lua
+Takeover.lua
+UI.lua
