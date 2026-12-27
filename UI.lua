@@ -10,6 +10,7 @@ local API = _G.NgcFarmAPI
 UI.SETTINGS = {
     {key = 'qualityBorders', text = 'Quality-colored item borders', tip = {"Colors each slot's border by the item's quality."}},
     {key = 'split', text = 'Split button', tip = {'Split moves your items in order by type:', 'weapons, armor, consumables, trade goods, quest items, recipes, bags, other.', 'Only when you click it.'}},
+    {key = 'headers', text = 'Names above item types', tip = {'Seen after Split, until the next Sort.'}},
     {key = 'categoryGap', text = 'Space between item types', values = B.GAP_ORDER, tip = {'Seen after Split, until the next Sort.', 'Click to change: off, small, medium, large.'}},
     {key = 'replace', text = 'Replace Blizzard bags', get = function() return T.active or B.Get('replace') == true end,
         tip = {'The bag keys and buttons, vendors and the bank open this window.', 'On by default, unless another bag addon is on.'}},

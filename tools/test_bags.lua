@@ -35,6 +35,7 @@ function F:Show() if not self.shown then self.shown = true; if self.scripts.OnSh
 function F:Hide() if self.shown then self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end end
 function F:SetText(t) self.text = t; if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end end
 function F:SetInventoryItem() return false end
+function F:GetStringWidth() return #(self.text or '') * 6 end
 function F:GetText() return self.text end
 function F:SetChecked(v) self.checked = v end
 function F:GetChecked() return self.checked end
@@ -394,7 +395,7 @@ test('borders and gaps are whole pixels at any scale', function()
 end)
 test('after Split: a gap between types, every slot once and real', function()
     put(0, 1, 13); put(0, 2, 11); put(0, 3, 10); put(0, 4, 11); put(0, 5, 14); put(1, 1, 15); put(1, 2, 12)
-    ToggleAllBags(); split()
+    B.Set('headers', false); ToggleAllBags(); split()
     local step, at, groups = S.size + 4, {}, {}
     for i, e in ipairs(W.order) do
         local c = S.Get(e.bag, e.slot); local x, y = c.button.point[4], c.button.point[5]
@@ -416,13 +417,36 @@ test('after Split: a gap between types, every slot once and real', function()
     B.Set('categoryGap', 'huge'); assert(B.Get('categoryGap') == 'large')
     B.Set('categoryGap', 'off'); b = S.Get(0, 2).button.point; assert(b[4] - S.Get(0, 1).button.point[4] == step and not W.order[1].group)
     end)
+test('after Split: a name above every category, nothing overlaps; off, and gone after Sort', function()
+    put(0, 1, 13); put(0, 2, 11); put(0, 3, 10); put(0, 4, 11); put(0, 5, 12); put(1, 1, 15); size[2] = 4; FAMILY = {[2] = 1}
+    changed(2); ToggleAllBags(); for _, l in ipairs(W.headers) do assert(not l.shown) end
+    split()
+    local names, taken, h = {}, {}, 1
+    for i, e in ipairs(W.order) do
+        local c = S.Get(e.bag, e.slot).button.point
+        if i == 1 or W.order[i - 1].group ~= e.group then
+            local l = W.headers[h]; h = h + 1; names[#names + 1] = l.text
+            assert(l.shown and l.point[2] == c[4] and l.point[3] - c[5] == 15, 'right above its first slot')
+            for _, o in ipairs(taken) do assert(o[2] ~= l.point[3] or o[1] < l.point[2], 'names overlap') end
+            taken[#taken + 1] = {l.point[2] + l:GetStringWidth(), l.point[3]}
+            assert(l.point[2] + l:GetStringWidth() <= W.frame.w - 10)
+        end
+        assert(-c[5] + S.size < W.frame.h)
+    end
+    assert(table.concat(names, ',') == 'Weapons,Armor,Consumables,Trade goods,Free slots,Special bag', table.concat(names, ','))
+    local first, wide = S.Get(0, 1).button.point, S.Get(0, 2).button.point
+    assert(wide[4] - first[4] >= #'Weapons' * 6, 'room for the name over one slot')
+    B.Set('categoryGap', 'off'); assert(W.headers[1].shown and W.order[1].group)
+    B.Set('headers', false); assert(not W.headers[1].shown and not W.order[1].group)
+    B.Set('headers', true); W.frame.sort.scripts.OnClick(); for _, l in ipairs(W.headers) do assert(not l.shown) end
+end)
 test('a used up item leaves its slot in its group', function()
     put(0, 1, 10); put(0, 2, 11); put(0, 3, 11); put(0, 4, 13); ToggleAllBags(); split()
     put(0, 2, nil); changed(0); ToggleAllBags(); step(); ToggleAllBags()
     assert(W.order[2].group == W.order[1].group and W.order[5].group == 'free')
 end)
 test('a big group over several rows, the next one below it', function()
-    size[1] = 30; for s = 1, 25 do put(1, s, 13) end; put(1, 26, 15, 9); put(0, 1, 11); changed(0, 1); ToggleAllBags(); split()
+    size[1] = 30; for s = 1, 25 do put(1, s, 13) end; put(1, 26, 15, 9); put(0, 1, 11); changed(0, 1); B.Set('headers', false); ToggleAllBags(); split()
     local first, second = S.Get(0, 1).button.point, S.Get(0, 2).button.point
     assert(bags[1][11].id == 15 and W.columns < 26 and second[4] == 10 and first[5] - second[5] == S.size + 4 + 12, ids(1))
     assert(-S.Get(1, 30).button.point[5] + S.size < W.frame.h)

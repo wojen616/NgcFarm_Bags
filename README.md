@@ -24,6 +24,7 @@ in place of Blizzard's bags: same keys, same bag buttons, same vendors and bank.
 |---|---|---|
 | Quality-colored item borders | on | The slot border in Blizzard's color for the item's quality. |
 | Split button | on | The **Split** button works. |
+| Names above item types | on | The name of each type above its items after **Split**. |
 | Space between item types | medium | Off, small, medium or large gap between the types after **Split**. |
 | Replace Blizzard bags | on, unless another bag addon is on | Opens this window in place of Blizzard's bags. |
 
@@ -35,7 +36,7 @@ A click on **Split** moves the items of the backpack and the regular bags: weapo
 goods, quest items, recipes, bags and ammunition, everything else. Inside a type: by subtype, quality, item.
 It never starts by itself, and it is not Blizzard's **Sort**: they never run together.
 
-- The window then leaves a gap between the types, until the next **Sort**. Every slot on screen is the real
+- The window then shows the name of each type above its items, with a gap between the types, until the next **Sort**. Every slot on screen is the real
   bag slot, in its real order, so dragging items works as usual and no bag slot is wasted.
 - Not touched: the Reagent Bag, the keyring and bags for one kind of item (quiver, herb bag...).
 - Items only trade places or go to a free slot. Stacks are neither merged nor split.

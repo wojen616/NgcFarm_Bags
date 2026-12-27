@@ -1,6 +1,6 @@
 local _, ns = ...
 -- The bags window: toolbar (NgcFarm, Sort, Split, Close), search, the regular slots in one grid
--- (after Split with a gap between item categories), the keyring
+-- (after Split in categories, each with its name and a gap), the keyring
 -- while it is opened, the Reagent Bag in its own row at the bottom, the footer (Footer.lua).
 --  * Closed: bag events only mark bags as changed; nothing is drawn.
 --  * Open: only the slots of the bags that changed are drawn again, once per burst of events.
@@ -17,6 +17,7 @@ local MEDIA = 'Interface\\AddOns\\NgcFarm_Bags\\Media\\'
 B.ICON, B.LOGO = MEDIA .. 'bags', MEDIA .. 'bags_logo'
 local GAP, PAD, BAR = 4, 10, 36                     -- between slots, window edge, toolbar height
 local SECTION_HEAD = 26                             -- line and title above the keyring and the Reagent Bag
+local HEADER = 15                                   -- the name above a category
 local SEARCH, FOOT = 31, 32                         -- height of the search row and the footer
 local MIN_COLUMNS, MAX_COLUMNS = 10, 18
 local DEFAULT_X, DEFAULT_Y = -80, 110               -- from the bottom right corner of the screen
@@ -191,8 +192,22 @@ function W.Sizes()
     if W.KeyringShown() then for _, bag in ipairs(ids.keyring) do out[#out + 1] = 'k' .. B.NumSlots(bag) end end
     return table.concat(out, ',')
 end
+-- The labels above the categories, made once and used again.
+W.headers = {}
+function W.Header(i, text)
+    local label = W.headers[i]
+    if not label then
+        local dim = theme().dim
+        label = kit().label(W.frame, '', 0, 0, 160, 11)
+        label:SetTextColor(dim[1], dim[2], dim[3])
+        W.headers[i] = label
+    end
+    label:SetText(text); label:Show()
+    return label
+end
 function W.Layout()
     local f = W.frame
+    for _, label in ipairs(W.headers) do label:Hide() end
     S.Measure(f)
     S.Ensure(f)
     S.Begin()
@@ -216,18 +231,29 @@ function W.Layout()
     -- Each group together, the next one beside it when it fits into the row, or below; between them the
     -- category gap, in both directions.
     local function groups(list, top)
-        local between, width = S.Snap(B.GAPS[B.Get('categoryGap')], f, 1), columns * step - gap
-        local x, i = 0, 1
+        local extra = B.GAPS[B.Get('categoryGap')]
+        local between, width = extra > 0 and S.Snap(extra, f, 1) or 0, columns * step - gap
+        local head = B.Get('headers') and S.Snap(HEADER, f, 1) or 0
+        local x, i, count = 0, 1, 0
+        top = top - head
         while i <= #list do
             local n = 1
             while list[i + n] and list[i + n].group == list[i].group do n = n + 1 end
-            if x > 0 and x + n * step - gap > width + .01 then x, top = 0, top - step - between end
+            -- a small group is as wide as its name
+            local wide, label = n * step - gap, nil
+            if head > 0 then
+                count = count + 1
+                label = W.Header(count, B.GroupName(list[i].group))
+                wide = math.max(wide, S.Snap(label:GetStringWidth() + 4, f, 1))
+            end
+            if x > 0 and x + wide > width + .01 then x, top = 0, top - step - between - head end
+            if label then label:ClearAllPoints(); label:SetPoint('TOPLEFT', PAD + x, top + head) end
             for k = 0, n - 1 do
                 local cell = S.Get(list[i + k].bag, list[i + k].slot)
                 if cell then S.Place(cell, f, PAD + x + k % columns * step, top - math.floor(k / columns) * step) end
             end
             top = top - (math.ceil(n / columns) - 1) * step
-            x = x + n * step + between      -- past the width after several rows
+            x = x + wide + gap + between      -- past the width after several rows
             i = i + n
         end
         return #list > 0 and top - step or top
@@ -360,5 +386,5 @@ W.events = events
 B.OnChange(function(what)
     if what == 'qualityBorders' then S.Each(S.PaintBorder)
     elseif what == 'split' then W.UpdateTools(); if not B.Split.run then W.Rebuild() end
-    elseif what == 'view' or what == 'categoryGap' then W.Rebuild() end
+    elseif what == 'view' or what == 'categoryGap' or what == 'headers' then W.Rebuild() end
 end)

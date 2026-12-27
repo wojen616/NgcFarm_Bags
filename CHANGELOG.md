@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.0 (2026-12-28)
+- After Split: the name of each item type above its items (can be turned off).
+
 ## 0.4.0 (2026-12-28)
 - **Split** button in place of the By type switch: moves the items of the regular bags in order by type, only
   when clicked. The gaps between the types are shown after it, until the next Sort.

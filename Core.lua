@@ -11,7 +11,7 @@ local _, ns = ...
 --
 -- The window always draws the real slots in their real order; it never shows an item where it is not.
 -- Items move only by the player's hand, by Blizzard's sort (Sort) or by a click on Split.
-local B = {VERSION = '0.4.0'}
+local B = {VERSION = '0.5.0'}
 ns.B = B
 _G.NgcFarmBags = B
 
@@ -40,6 +40,7 @@ end
 B.DEFAULTS = {
     qualityBorders = true,      -- slot border in the item's quality colour
     split = true,               -- the Split button works
+    headers = true,             -- the name above each category after Split
     categoryGap = 'medium',     -- space between the categories after Split: a key of B.GAPS
     replace = 'auto',           -- in place of Blizzard's bags: 'auto' (unless another bag addon runs), true, false
 }
@@ -139,6 +140,9 @@ end
 -- A class not listed goes to the last one.
 local CATEGORIES = {{'Weapon'}, {'Armor'}, {'Consumable', 'ItemEnhancement'}, {'Tradegoods', 'Reagent', 'Gem'}, {'Questitem', 'Key'},
     {'Recipe', 'Glyph', 'Profession'}, {'Container', 'Quiver', 'Projectile'}, {'Miscellaneous'}}
+local NAMES = {'Weapons', 'Armor', 'Consumables', 'Trade goods', 'Quest items', 'Recipes', 'Bags & ammo', 'Miscellaneous', free = 'Free slots'}
+-- The name of a group of B.Order.
+function B.GroupName(group) return NAMES[group] or 'Special bag' end
 local rank
 -- category and place of a class inside it
 local function classRank(classID)
@@ -185,7 +189,7 @@ end
 -- has a group, and the window leaves a gap where it changes. A free slot between items belongs to the
 -- items before it, the free slots at the end are a group, and so is each bag for one kind of item.
 ---------------------------------------------------------------------------------------------
-function B.SplitView() return B.DB().splitView == true and B.Get('split') and B.Get('categoryGap') ~= 'off' end
+function B.SplitView() return B.DB().splitView == true and B.Get('split') and (B.Get('headers') or B.Get('categoryGap') ~= 'off') end
 function B.SetView(split)
     B.DB().splitView = split and true or false
     B.Notify('view')
