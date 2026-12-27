@@ -51,8 +51,8 @@ function UI.Build(page)
     page.status:SetTextColor(dim[1], dim[2], dim[3])
     y = y - 34
     page.open = kit.button(page, 'Open bags', 22, y, 130, UI.Toggle)
-    page.reset = kit.button(page, 'Reset position', 160, y, 130, function() B.Window.ResetPosition() end)
-    local help = kit.label(page, 'Drag the toolbar to move the window. In the search box, Esc clears it. Chat: /ngcbags (open or close), /ngcbags config (this page).', 22, y - 40, 960, 11)
+    page.reset = kit.button(page, 'Reset window', 160, y, 130, function() B.Window.ResetPosition() end)
+    local help = kit.label(page, 'Drag the toolbar to move the window, its bottom left corner to scale it. In the search box, Esc clears it. Chat: /ngcbags (open or close), /ngcbags config (this page).', 22, y - 40, 960, 11)
     help:SetTextColor(dim[1], dim[2], dim[3])
     UI.Paint()
 end

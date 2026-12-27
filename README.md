@@ -9,6 +9,8 @@ in place of Blizzard's bags: same keys, same bag buttons, same vendors and bank.
 - **Toolbar**, left to right: the NgcFarm icon opens the NgcFarm window (or brings it to the front), **Sort**
   runs Blizzard's own bag sorting, **Split** puts your items in order by type, **x** closes the window. Drag
   the toolbar to move it.
+- **Scale**: drag the small grip in the bottom left corner (60 to 160%); right-click it for 100%. **Reset
+  window** in the settings restores the scale and the place.
 - **Items** are Blizzard's own item buttons: tooltip, drag and drop, right-click, splitting, chat links,
   selling and cooldowns work as in Blizzard's bags.
 - **Search** (under the toolbar) looks for the item name, upper or lower case; other items are dimmed. Esc

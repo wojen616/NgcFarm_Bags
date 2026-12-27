@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.0 (2026-12-28)
+- A grip in the bottom left corner scales the whole window; right-click sets 100%. The scale is saved.
+
 ## 0.5.0 (2026-12-28)
 - After Split: the name of each item type above its items (can be turned off).
 

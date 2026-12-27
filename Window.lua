@@ -42,23 +42,57 @@ function W.OpenNgcFarm()
 end
 
 ---------------------------------------------------------------------------------------------
--- Position: the bottom right corner is kept, so the window grows up and to the left.
+-- Position: the bottom right corner is kept, so the window grows up and to the left, also when it is
+-- scaled. windowPos and windowScale: in units of the screen (UIParent), whatever the scale.
 ---------------------------------------------------------------------------------------------
+W.MIN_SCALE, W.MAX_SCALE = .6, 1.6
+function W.Scale()
+    local s = B.Num(B.DB().windowScale) or 1
+    return math.max(W.MIN_SCALE, math.min(W.MAX_SCALE, s))
+end
 function W.Anchor()
     local p = B.DB().windowPos
     local x, y = DEFAULT_X, DEFAULT_Y
     if type(p) == 'table' and B.Num(p.x) and B.Num(p.y) then x, y = p.x, p.y end
+    local s = W.Scale()
+    W.frame:SetScale(s)
     W.frame:ClearAllPoints()
-    W.frame:SetPoint('BOTTOMRIGHT', UIParent, 'BOTTOMRIGHT', x, y)
+    W.frame:SetPoint('BOTTOMRIGHT', UIParent, 'BOTTOMRIGHT', x / s, y / s)     -- offsets count in the frame's scale
 end
 function W.SavePosition()
     local right, bottom, edge = W.frame:GetRight(), W.frame:GetBottom(), UIParent:GetRight()
-    if right and bottom and edge then B.DB().windowPos = {x = right - edge, y = bottom - (UIParent:GetBottom() or 0)} end
+    local s = W.Scale()
+    if right and bottom and edge then B.DB().windowPos = {x = right * s - edge, y = bottom * s - (UIParent:GetBottom() or 0)} end
     W.Anchor()
 end
+function W.SetScale(scale)
+    B.DB().windowScale = math.floor(scale * 100 + .5) / 100
+    B.DB().windowScale = W.Scale()
+    W.Anchor()
+end
+-- The grip: the left edge follows the mouse. The slots are laid out anew (whole pixels) at the end.
+function W.StartScaling()
+    local left, right = W.CursorX(), W.frame:GetRight()
+    right = right and right * W.Scale()
+    if not right or right - left < 50 then return end
+    local start = W.Scale()
+    W.scaling = true
+    W.frame.grip:SetScript('OnUpdate', function()
+        local scale = start * (right - W.CursorX()) / (right - left)
+        if math.abs(scale - W.Scale()) >= .01 then W.SetScale(scale) end
+        W.frame.grip.tip()
+    end)
+end
+function W.StopScaling()
+    if not W.scaling then return end
+    W.scaling = nil
+    W.frame.grip:SetScript('OnUpdate', nil)
+    W.Rebuild()
+end
+function W.CursorX() return (GetCursorPosition()) / UIParent:GetEffectiveScale() end
 function W.ResetPosition()
-    B.DB().windowPos = nil
-    if W.frame then W.Anchor() end
+    B.DB().windowPos, B.DB().windowScale = nil, nil
+    if W.frame then W.Anchor(); W.Rebuild() end
 end
 
 ---------------------------------------------------------------------------------------------
@@ -138,6 +172,27 @@ function W.Create()
     end
     f.keyring, f.reagent = section('Keyring'), section('Reagent Bag')
     B.Footer.Create(f, FOOT)
+
+    -- bottom left: the bottom right corner stays where it is
+    local grip = CreateFrame('Button', nil, f)
+    f.grip = grip
+    grip:SetSize(14, 14); grip:SetPoint('BOTTOMLEFT', 2, 2)
+    for key, file in pairs({Normal = 'Up', Highlight = 'Highlight', Pushed = 'Down'}) do
+        grip['Set' .. key .. 'Texture'](grip, 'Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-' .. file)
+        local texture = grip['Get' .. key .. 'Texture'](grip)
+        if texture then texture:SetTexCoord(1, 0, 0, 1) end      -- drawn for the right corner
+    end
+    grip.tip = function()
+        kit().tooltip(grip, ('Scale: %d%%'):format(W.Scale() * 100 + .5), {'Drag to scale the window.', 'Right-click: 100%.'})
+    end
+    grip:SetScript('OnMouseDown', function(_, button) if button == 'LeftButton' then W.StartScaling() end end)
+    grip:SetScript('OnMouseUp', function(_, button)
+        W.StopScaling()
+        if button == 'RightButton' then W.SetScale(1); W.Rebuild(); grip.tip() end
+    end)
+    grip:SetScript('OnHide', W.StopScaling)
+    grip:SetScript('OnEnter', grip.tip)
+    grip:SetScript('OnLeave', function() if not W.scaling then GameTooltip:Hide() end end)
 
     f:SetScript('OnShow', W.OnShow)
     f:SetScript('OnHide', W.OnHide)

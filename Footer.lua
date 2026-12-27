@@ -48,9 +48,9 @@ function F.Create(window, height)
     local T = kit.THEME
     local f = CreateFrame('Frame', nil, window)
     F.frame = f
-    f:SetPoint('BOTTOMLEFT', 10, 1); f:SetPoint('BOTTOMRIGHT', -10, 1); f:SetHeight(height - 1)
+    f:SetPoint('BOTTOMLEFT', 18, 1); f:SetPoint('BOTTOMRIGHT', -10, 1); f:SetHeight(height - 1)
     local rule = f:CreateTexture(nil, 'ARTWORK')
-    rule:SetPoint('TOPLEFT', -9, 0); rule:SetPoint('TOPRIGHT', 9, 0); rule:SetHeight(1)
+    rule:SetPoint('TOPLEFT', -17, 0); rule:SetPoint('TOPRIGHT', 9, 0); rule:SetHeight(1)
     rule:SetColorTexture(T.line[1], T.line[2], T.line[3], 1)
 
     local x, ids = 0, B.BagIds()

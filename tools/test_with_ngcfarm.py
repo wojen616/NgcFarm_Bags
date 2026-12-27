@@ -19,7 +19,8 @@ test('Bags: page and toolbar with the real NgcFarm', function()
     end
     local M = getmetatable(UIParent)
     for _, k in ipairs({'EnableKeyboard', 'SetPropagateKeyboardInput', 'EnableMouseWheel', 'SetTexCoord', 'SetWordWrap',
-        'SetDisabledTexture', 'SetAlpha', 'SetDrawLayer', 'Raise', 'SetVertexColor'}) do M[k] = M[k] or function() end end
+        'SetDisabledTexture', 'SetAlpha', 'SetDrawLayer', 'Raise', 'SetVertexColor', 'SetScale',
+        'SetNormalTexture', 'SetPushedTexture', 'SetHighlightTexture', 'GetNormalTexture', 'GetPushedTexture'}) do M[k] = M[k] or function() end end
     function M:GetHighlightTexture() return CreateFrame() end
     function M:SetShown(v) self.shown = v end
     Enum = {BagIndex = {Keyring = -1, Backpack = 0, ReagentBag = 5}}

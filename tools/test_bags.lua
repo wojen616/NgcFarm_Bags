@@ -16,6 +16,9 @@ function F:SetColorTexture(...) self.color = {...} end
 function F:SetScript(k, v) self.scripts[k] = v end
 function F:HookScript(k, fn) self.hooks = self.hooks or {}; self.hooks[k] = fn end
 function F:GetEffectiveScale() return SCALE or 1 end
+function F:SetScale(s) self.scale = s end
+for _, k in ipairs({'Normal', 'Highlight', 'Pushed'}) do F['Set' .. k .. 'Texture'] = function(self) self[k:lower() .. 'Texture'] = CreateFrame('Texture', nil, self) end end
+function GetCursorPosition() return MOUSE, 0 end
 function F:RegisterEvent(e) self.events[e] = true end
 function F:SetPoint(...) self.point = {...} end
 function F:SetSize(w, h) self.w, self.h = w, h end
@@ -577,6 +580,21 @@ test('position is saved by the bottom right corner', function()
     ToggleAllBags(); W.frame.right, W.frame.bottom = 900, 50; W.frame.bar.scripts.OnDragStop()
     local p = NgcFarmDB.modules.bags.windowPos; assert(p.x == -100 and p.y == 50 and W.frame.point[1] == 'BOTTOMRIGHT')
     W.ResetPosition(); assert(not NgcFarmDB.modules.bags.windowPos)
+end)
+test('grip: the left edge follows the mouse, the right corner stays; saved; right-click 100%', function()
+    ToggleAllBags(); local f, g = W.frame, W.frame.grip.scripts
+    NgcFarmDB.modules.bags.windowPos = {x = -100, y = 50}; W.Anchor(); f.right = 900
+    MOUSE = 500; g.OnMouseDown(f.grip, 'LeftButton'); MOUSE = 420; f.grip.scripts.OnUpdate()
+    assert(f.scale == 1.2 and NgcFarmDB.modules.bags.windowScale == 1.2)
+    assert(math.abs(f.point[4] * 1.2 + 100) < 1e-6 and math.abs(f.point[5] * 1.2 - 50) < 1e-6, 'corner stays')
+    MOUSE = -9999; f.grip.scripts.OnUpdate(); assert(f.scale == 1.6); MOUSE = 880; f.grip.scripts.OnUpdate(); assert(f.scale == .6)
+    MOUSE = 420; f.grip.scripts.OnUpdate(); g.OnMouseUp(f.grip, 'LeftButton'); assert(not f.grip.scripts.OnUpdate and f.scale == 1.2)
+    f.right, f.bottom = 750, 25; f.bar.scripts.OnDragStop()
+    local p = NgcFarmDB.modules.bags.windowPos; assert(math.abs(p.x + 100) < 1e-6 and math.abs(p.y - 30) < 1e-6, 'moved while scaled')
+    MOUSE = 420; g.OnMouseDown(f.grip, 'LeftButton'); f.grip.scripts.OnHide(); assert(not W.scaling and not f.grip.scripts.OnUpdate)
+    g.OnMouseUp(f.grip, 'RightButton'); assert(f.scale == 1 and NgcFarmDB.modules.bags.windowScale == 1)
+    W.SetScale(1.3); W.ResetPosition(); assert(f.scale == 1 and not NgcFarmDB.modules.bags.windowScale)
+    NgcFarmDB.modules.bags.windowScale = 'x'; assert(W.Scale() == 1)
 end)
 test('settings page', function()
     local page = CreateFrame('Frame'); registered.Build(page, NgcFarmAPI)
