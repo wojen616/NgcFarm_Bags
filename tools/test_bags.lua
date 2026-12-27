@@ -592,6 +592,8 @@ test('grip: the left edge follows the mouse, the right corner stays; saved; righ
     f.right, f.bottom = 750, 25; f.bar.scripts.OnDragStop()
     local p = NgcFarmDB.modules.bags.windowPos; assert(math.abs(p.x + 100) < 1e-6 and math.abs(p.y - 30) < 1e-6, 'moved while scaled')
     MOUSE = 420; g.OnMouseDown(f.grip, 'LeftButton'); f.grip.scripts.OnHide(); assert(not W.scaling and not f.grip.scripts.OnUpdate)
+    f.right = 750; MOUSE = 500; g.OnMouseDown(f.grip, 'LeftButton'); MOUSE = 400; f.grip.scripts.OnUpdate(); g.OnMouseUp(f.grip, 'LeftButton')
+    assert(f.scale == 1.5, 'from 120%: 400 wide to 500')
     g.OnMouseUp(f.grip, 'RightButton'); assert(f.scale == 1 and NgcFarmDB.modules.bags.windowScale == 1)
     W.SetScale(1.3); W.ResetPosition(); assert(f.scale == 1 and not NgcFarmDB.modules.bags.windowScale)
     NgcFarmDB.modules.bags.windowScale = 'x'; assert(W.Scale() == 1)
