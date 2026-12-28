@@ -455,6 +455,26 @@ function K.Apply()
 end
 
 ---------------------------------------------------------------------------------------------
+-- The banker's chat: his bank option is chosen at once. Works with any bank window.
+---------------------------------------------------------------------------------------------
+local BANK_ICON = 132050                            -- Interface\GossipFrame\BankerGossipIcon
+-- The option is known by its icon, in any language; the English text is for one with a plain icon.
+local function bankOption()
+    for _, option in ipairs(C_GossipInfo.GetOptions() or {}) do
+        local name = option.name
+        if option.icon == BANK_ICON or type(name) == 'string' and name:lower():find('deposit box', 1, true) then
+            return option.gossipOptionID
+        end
+    end
+end
+function K.SkipGossip()
+    if not B.Get('skipGossip') or not (C_GossipInfo and C_GossipInfo.GetOptions) or IsShiftKeyDown() then return end
+    if (C_GossipInfo.GetNumAvailableQuests() or 0) > 0 or (C_GossipInfo.GetNumActiveQuests() or 0) > 0 then return end
+    local id = bankOption()
+    if id then C_GossipInfo.SelectOption(id) end
+end
+
+---------------------------------------------------------------------------------------------
 -- Events
 ---------------------------------------------------------------------------------------------
 function K.Flush()
@@ -472,7 +492,7 @@ function K.Soon()
     B.Later(0, function() pending = nil; K.Flush() end)
 end
 local function all() K.all = true; K.Soon() end
-local handlers = {BANKFRAME_OPENED = function() K.Open() end}
+local handlers = {BANKFRAME_OPENED = function() K.Open() end, GOSSIP_SHOW = function() K.SkipGossip() end}
 function handlers.BANKFRAME_CLOSED()
     K.open = nil
     if K.IsShown() then K.frame:Hide() end

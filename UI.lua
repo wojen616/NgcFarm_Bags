@@ -13,6 +13,7 @@ UI.SETTINGS = {
     {key = 'headers', text = 'Names above item types', tip = {'Seen after Split, until the next Sort.'}},
     {key = 'categoryGap', text = 'Space between item types', values = B.GAP_ORDER, tip = {'Seen after Split, until the next Sort.', 'Click to change: off, small, medium, large.'}},
     {key = 'bank', text = 'Bank window', tip = {'The bank in a window like this one, with search, Sort and Split.', "Off: Blizzard's bank. Needs Replace Blizzard bags."}},
+    {key = 'skipGossip', text = 'Skip banker chat', tip = {'A banker opens the bank at once.', 'Hold Shift to see the chat. It also stays when the banker has a quest.'}},
     {key = 'replace', text = 'Replace Blizzard bags', get = function() return T.active or B.Get('replace') == true end,
         tip = {'The bag keys and buttons, vendors and the bank open this window.', 'On by default, unless another bag addon is on.'}},
 }

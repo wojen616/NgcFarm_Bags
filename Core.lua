@@ -13,7 +13,7 @@ local _, ns = ...
 --
 -- The window always draws the real slots in their real order; it never shows an item where it is not.
 -- Items move only by the player's hand, by Blizzard's sort (Sort) or by a click on Split.
-local B = {VERSION = '0.7.1'}
+local B = {VERSION = '0.8.0'}
 ns.B = B
 _G.NgcFarmBags = B
 
@@ -45,6 +45,7 @@ B.DEFAULTS = {
     headers = true,             -- the name above each category after Split
     categoryGap = 'medium',     -- space between the categories after Split: a key of B.GAPS
     bank = true,                -- the bank in our own window, while our bags replace Blizzard's
+    skipGossip = true,          -- a banker opens the bank at once
     replace = 'auto',           -- in place of Blizzard's bags: 'auto' (unless another bag addon runs), true, false
 }
 B.GAPS = {off = 0, small = 6, medium = 12, large = 20}      -- on top of the space between slots

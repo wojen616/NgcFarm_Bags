@@ -35,6 +35,7 @@ At a banker the bank opens in a window of its own, next to the bags, while this 
 - Drag the toolbar to move it. The grip in the bottom right corner scales it (60 to 160%), right-click for
   100%; until it is used, the bank has the scale of the bags window.
 - Opened in combat, slots not seen since login may appear only after the fight.
+- A banker opens the bank at once; hold Shift to see the chat. It also stays when the banker has a quest.
 
 ## Settings
 
@@ -45,6 +46,7 @@ At a banker the bank opens in a window of its own, next to the bags, while this 
 | Names above item types | on | The name of each type above its items after **Split**. |
 | Space between item types | medium | Off, small, medium or large gap between the types after **Split**. |
 | Bank window | on | The bank in this module's window. Off: Blizzard's. |
+| Skip banker chat | on | A banker opens the bank at once, also Blizzard's. |
 | Replace Blizzard bags | on, unless another bag addon is on | Opens this window in place of Blizzard's bags. |
 
 Settings are shared by the account and kept in NgcFarm's saved data (`NgcFarmDB.modules.bags`).

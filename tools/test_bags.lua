@@ -742,6 +742,20 @@ test('bank grip: the right edge follows the mouse, the bags keep their scale', f
     W.ResetPosition(); assert(not NgcFarmDB.modules.bags.bankScale and f.scale == 1)
 end)
 
+test('banker chat: the bank option at once; not with Shift, a quest, another npc or switched off', function()
+    local options, quests, shift, chosen = {}, 0, false, {}
+    IsShiftKeyDown = function() return shift end
+    C_GossipInfo = {GetOptions = function() return options end, GetNumAvailableQuests = function() return quests end,
+        GetNumActiveQuests = function() return 0 end, SelectOption = function(id) chosen[#chosen + 1] = id end}
+    options = {{name = 'Gildia', icon = 132053, gossipOptionID = 5}, {name = 'Bank', icon = 132050, gossipOptionID = 7}}
+    bankEvent('GOSSIP_SHOW'); assert(#chosen == 1 and chosen[1] == 7)
+    shift = true; bankEvent('GOSSIP_SHOW'); shift = false; quests = 1; bankEvent('GOSSIP_SHOW'); quests = 0; assert(#chosen == 1)
+    B.Set('skipGossip', false); bankEvent('GOSSIP_SHOW'); assert(#chosen == 1); B.Set('skipGossip', true)
+    options = {{name = 'I would like to check my deposit box.', icon = 132053, gossipOptionID = 9}}; bankEvent('GOSSIP_SHOW'); assert(chosen[2] == 9)
+    options = {{name = 'Train me', icon = 132058, gossipOptionID = 3}}; bankEvent('GOSSIP_SHOW'); assert(#chosen == 2)
+    C_GossipInfo = nil
+end)
+
 setBank()
 T.events.scripts.OnEvent(T.events, 'PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD'); step(2)
 assert(calls.consoleport == 1, 'ConsolePort knows the window')

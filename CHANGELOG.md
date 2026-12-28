@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0 (2026-12-28)
+- A banker opens the bank at once, without the chat. Shift shows the chat; it also stays when the banker has a
+  quest. Setting: Skip banker chat.
+
 ## 0.7.1 (2026-12-28)
 - The bank window has a grip of its own, in the bottom right corner. Until it is used, the bank has the scale of the bags.
 
