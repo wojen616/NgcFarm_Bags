@@ -13,7 +13,7 @@ local _, ns = ...
 --
 -- The window always draws the real slots in their real order; it never shows an item where it is not.
 -- Items move only by the player's hand, by Blizzard's sort (Sort) or by a click on Split.
-local B = {VERSION = '0.7.0'}
+local B = {VERSION = '0.7.1'}
 ns.B = B
 _G.NgcFarmBags = B
 

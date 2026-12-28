@@ -68,33 +68,63 @@ function W.SavePosition()
     W.Anchor()
 end
 function W.SetScale(scale)
-    B.DB().windowScale = math.floor(scale * 100 + .5) / 100
-    B.DB().windowScale = W.Scale()
+    B.DB().windowScale = W.Limit(scale)
     W.Anchor()
-    B.Bank.Anchor()                                 -- one scale for both windows
+    B.Bank.Anchor()                                 -- the bank follows until it has a scale of its own
 end
--- The grip: the left edge follows the mouse. The slots are laid out anew (whole pixels) at the end.
-function W.StartScaling()
-    local left, right = W.CursorX(), W.frame:GetRight()
-    right = right and right * W.Scale()
-    if not right or right - left < 50 then return end
-    local start = W.Scale()
-    W.scaling = true
-    W.frame.grip:SetScript('OnUpdate', function()
-        local scale = start * (right - W.CursorX()) / (right - left)
-        if math.abs(scale - W.Scale()) >= .01 then W.SetScale(scale) end
-        W.frame.grip.tip()
+function W.Limit(scale)
+    return math.max(W.MIN_SCALE, math.min(W.MAX_SCALE, math.floor(scale * 100 + .5) / 100))
+end
+function W.Scaled() W.Rebuild(); B.Bank.Rebuild() end
+-- The grip in a bottom corner: the edge on its side follows the mouse, the opposite corner stays. The
+-- slots are laid out anew (whole pixels) at the end. host: .frame, Scale, SetScale, Scaled
+function W.NewGrip(host, side)
+    local f = host.frame
+    local grip = CreateFrame('Button', nil, f)
+    f.grip = grip
+    local left = side == 'LEFT'
+    grip:SetSize(14, 14); grip:SetPoint('BOTTOM' .. side, left and 2 or -2, 2)
+    for key, file in pairs({Normal = 'Up', Highlight = 'Highlight', Pushed = 'Down'}) do
+        grip['Set' .. key .. 'Texture'](grip, 'Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-' .. file)
+        local texture = grip['Get' .. key .. 'Texture'](grip)
+        if left and texture then texture:SetTexCoord(1, 0, 0, 1) end      -- drawn for the right corner
+    end
+    local function tip()
+        kit().tooltip(grip, ('Scale: %d%%'):format(host.Scale() * 100 + .5), {'Drag to scale the window.', 'Right-click: 100%.'})
+    end
+    local function start()
+        local from, fixed = W.CursorX(), left and f:GetRight() or not left and f:GetLeft()
+        if not fixed then return end
+        local before = host.Scale()
+        fixed = fixed * before
+        local width = math.abs(from - fixed)
+        if width < 50 then return end
+        host.scaling = true
+        grip:SetScript('OnUpdate', function()
+            local now = left and fixed - W.CursorX() or not left and W.CursorX() - fixed
+            local scale = before * now / width
+            if math.abs(scale - host.Scale()) >= .01 then host.SetScale(scale) end
+            tip()
+        end)
+    end
+    local function stop()
+        if not host.scaling then return end
+        host.scaling = nil
+        grip:SetScript('OnUpdate', nil)
+        host.Scaled()
+    end
+    grip:SetScript('OnMouseDown', function(_, button) if button == 'LeftButton' then start() end end)
+    grip:SetScript('OnMouseUp', function(_, button)
+        stop()
+        if button == 'RightButton' then host.SetScale(1); host.Scaled(); tip() end
     end)
-end
-function W.StopScaling()
-    if not W.scaling then return end
-    W.scaling = nil
-    W.frame.grip:SetScript('OnUpdate', nil)
-    W.Rebuild(); B.Bank.Rebuild()
+    grip:SetScript('OnHide', stop)
+    grip:SetScript('OnEnter', tip)
+    grip:SetScript('OnLeave', function() if not host.scaling then GameTooltip:Hide() end end)
 end
 function W.CursorX() return (GetCursorPosition()) / UIParent:GetEffectiveScale() end
 function W.ResetPosition()
-    B.DB().windowPos, B.DB().windowScale, B.DB().bankPos = nil, nil, nil
+    B.DB().windowPos, B.DB().windowScale, B.DB().bankPos, B.DB().bankScale = nil, nil, nil, nil
     if W.frame then W.Anchor(); W.Rebuild() end
     B.Bank.Anchor(); B.Bank.Rebuild()
 end
@@ -188,25 +218,7 @@ function W.Create()
     B.Footer.Create(f, FOOT)
 
     -- bottom left: the bottom right corner stays where it is
-    local grip = CreateFrame('Button', nil, f)
-    f.grip = grip
-    grip:SetSize(14, 14); grip:SetPoint('BOTTOMLEFT', 2, 2)
-    for key, file in pairs({Normal = 'Up', Highlight = 'Highlight', Pushed = 'Down'}) do
-        grip['Set' .. key .. 'Texture'](grip, 'Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-' .. file)
-        local texture = grip['Get' .. key .. 'Texture'](grip)
-        if texture then texture:SetTexCoord(1, 0, 0, 1) end      -- drawn for the right corner
-    end
-    grip.tip = function()
-        kit().tooltip(grip, ('Scale: %d%%'):format(W.Scale() * 100 + .5), {'Drag to scale the window.', 'Right-click: 100%.'})
-    end
-    grip:SetScript('OnMouseDown', function(_, button) if button == 'LeftButton' then W.StartScaling() end end)
-    grip:SetScript('OnMouseUp', function(_, button)
-        W.StopScaling()
-        if button == 'RightButton' then W.SetScale(1); W.Rebuild(); B.Bank.Rebuild(); grip.tip() end
-    end)
-    grip:SetScript('OnHide', W.StopScaling)
-    grip:SetScript('OnEnter', grip.tip)
-    grip:SetScript('OnLeave', function() if not W.scaling then GameTooltip:Hide() end end)
+    W.NewGrip(W, 'LEFT')
 
     f:SetScript('OnShow', W.OnShow)
     f:SetScript('OnHide', W.OnHide)

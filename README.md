@@ -32,7 +32,8 @@ At a banker the bank opens in a window of its own, next to the bags, while this 
 - **Warband bank**, where you can open it: the button on the left of the toolbar switches between the two. It adds
   Deposit items and depositing or withdrawing gold.
   An item that can still be refunded is not sent there by a right-click; dragging it there does not ask.
-- Drag the toolbar to move it. Its scale is that of the bags window.
+- Drag the toolbar to move it. The grip in the bottom right corner scales it (60 to 160%), right-click for
+  100%; until it is used, the bank has the scale of the bags window.
 - Opened in combat, slots not seen since login may appear only after the fight.
 
 ## Settings

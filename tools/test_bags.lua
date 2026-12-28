@@ -35,7 +35,7 @@ function F:GetName() return self.name end
 function F:IsShown() return self.shown end
 function F:SetShown(v) if v then self:Show() else self:Hide() end end
 function F:Show() if not self.shown then self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end end
-function F:Hide() if self.shown then self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end end
+function F:Hide() if self.shown then if self.grip and self.grip.scripts.OnHide then self.grip.scripts.OnHide() end; self.shown = false; if self.scripts.OnHide then self.scripts.OnHide(self) end end end
 function F:SetText(t) self.text = t; if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end end
 function F:SetInventoryItem() return false end
 function F:GetStringWidth() return #(self.text or '') * 6 end
@@ -729,6 +729,17 @@ test('bank window: place saved, scaled with the bags', function()
     openBank(); K.frame.left, K.frame.top = 100, 700; K.frame.bar.scripts.OnDragStop()
     local p = NgcFarmDB.modules.bags.bankPos; assert(p.x == 100 and p.y == -100 and K.frame.point[1] == 'TOPLEFT')
     W.SetScale(1.25); assert(K.frame.scale == 1.25 and K.frame.point[4] == 80); W.ResetPosition(); assert(not NgcFarmDB.modules.bags.bankPos and K.frame.scale == 1)
+end)
+
+test('bank grip: the right edge follows the mouse, the bags keep their scale', function()
+    openBank(); local f, g = K.frame, K.frame.grip.scripts; f.left = 100
+    MOUSE = 500; g.OnMouseDown(f.grip, 'LeftButton'); MOUSE = 580; f.grip.scripts.OnUpdate(); g.OnMouseUp(f.grip, 'LeftButton')
+    assert(f.scale == 1.2 and NgcFarmDB.modules.bags.bankScale == 1.2 and W.Scale() == 1 and not f.grip.scripts.OnUpdate)
+    assert(math.abs(f.point[4] * 1.2 - 40) < 1e-6, 'the left corner stays')
+    W.SetScale(.8); assert(f.scale == 1.2, 'its own from now on')
+    g.OnMouseUp(f.grip, 'RightButton'); assert(f.scale == 1 and W.Scale() == .8)
+    MOUSE = 500; g.OnMouseDown(f.grip, 'LeftButton'); MOUSE = 9999; f.grip.scripts.OnUpdate(); assert(f.scale == 1.6); closeBank(); assert(not K.scaling)
+    W.ResetPosition(); assert(not NgcFarmDB.modules.bags.bankScale and f.scale == 1)
 end)
 
 setBank()

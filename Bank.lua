@@ -108,7 +108,7 @@ function K.Create()
     -- the bags in the bank and the free slots
     f.foot = row(1)
     f.free = kit.label(f.foot, '', 0, 0, 90, 12)
-    f.free:ClearAllPoints(); f.free:SetPoint('RIGHT', 0, 0); f.free:SetJustifyH('RIGHT')
+    f.free:ClearAllPoints(); f.free:SetPoint('RIGHT', -10, 0); f.free:SetJustifyH('RIGHT')
     f.free:SetTextColor(dim[1], dim[2], dim[3])
     -- only for a bank that has these
     f.extra = row(FOOT)
@@ -121,6 +121,7 @@ function K.Create()
     f.money = kit.label(f.extra, '', 0, 0, 120, 12)
     f.money:ClearAllPoints(); f.money:SetPoint('RIGHT', -160, 0); f.money:SetJustifyH('RIGHT')
 
+    W.NewGrip(K, 'RIGHT')
     f:SetScript('OnShow', function() K.Rebuild() end)
     f:SetScript('OnHide', K.OnHide)
     if type(UISpecialFrames) == 'table' then table.insert(UISpecialFrames, 'NgcFarmBankWindow') end      -- Escape
@@ -129,20 +130,28 @@ function K.Create()
     return f
 end
 
--- The top left corner is kept. The scale is that of the bags window.
+-- The top left corner is kept. The scale is that of the bags window until the bank's grip was used.
+function K.Scale()
+    local own = B.Num(B.DB().bankScale)
+    return own and W.Limit(own) or W.Scale()
+end
+function K.SetScale(scale)
+    B.DB().bankScale = W.Limit(scale)
+    K.Anchor()
+end
 function K.Anchor()
     if not K.frame then return end
     local p = B.DB().bankPos
     local x, y = DEFAULT_X, DEFAULT_Y
     if type(p) == 'table' and B.Num(p.x) and B.Num(p.y) then x, y = p.x, p.y end
-    local s = W.Scale()
+    local s = K.Scale()
     K.frame:SetScale(s)
     K.frame:ClearAllPoints()
     K.frame:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', x / s, y / s)
 end
 function K.SavePosition()
     local left, top, edge = K.frame:GetLeft(), K.frame:GetTop(), UIParent:GetTop()
-    local s = W.Scale()
+    local s = K.Scale()
     if left and top and edge then B.DB().bankPos = {x = left * s - (UIParent:GetLeft() or 0), y = top * s - edge} end
     K.Anchor()
 end
@@ -365,6 +374,7 @@ function K.Layout()
     f.view:SetAlpha(K.Other() and 1 or .6)
     K.order, K.columns, K.sizes = order, columns, K.Sizes()
 end
+function K.Scaled() K.Rebuild() end
 function K.Rebuild()
     if not K.IsShown() or not K.type then return end
     K.dirty, K.all = {}, nil

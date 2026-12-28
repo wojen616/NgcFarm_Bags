@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.7.1 (2026-12-28)
+- The bank window has a grip of its own, in the bottom right corner. Until it is used, the bank has the scale of the bags.
+
 ## 0.7.0 (2026-12-28)
 - **Bank window** in place of Blizzard's, in the look of the bags: all bank slots in one grid, search, Sort
   (Blizzard's), Split, the bags in the bank, free slots, buying a slot.
