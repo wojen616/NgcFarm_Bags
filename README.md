@@ -6,7 +6,8 @@ in place of Blizzard's bags: same keys, same bag buttons, same vendors and bank.
 
 ## Use
 
-- **Toolbar**, left to right: the NgcFarm icon opens the NgcFarm window (or brings it to the front), **Sort**
+- **Toolbar**, left to right: the NgcFarm icon opens the NgcFarm window (or brings it to the front), the free
+  slots (without the Reagent Bag), **Sort**
   runs Blizzard's own bag sorting, **Split** puts your items in order by type, **x** closes the window. Drag
   the toolbar to move it.
 - **Scale**: drag the small grip in the bottom left corner (60 to 160%); right-click it for 100%. **Reset

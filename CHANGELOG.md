@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.0 (2026-12-28)
+- The free slots are also counted in the toolbar of the bags window.
+
 ## 0.8.0 (2026-12-28)
 - A banker opens the bank at once, without the chat. Shift shows the chat; it also stays when the banker has a
   quest. Setting: Skip banker chat.

@@ -583,6 +583,9 @@ end)
 test('footer: free slots, gold, bags', function()
     put(0, 1, 10); ToggleAllBags(); local F = B.Footer
     assert(F.free.text == '21 / 22 free' and F.money.text == '12345c', F.free.text)
+    assert(W.frame.free.text == '21 / 22 free', 'in the toolbar too')
+    put(0, 2, 11); changed(0); assert(W.frame.free.text == '20 / 22 free', 'follows the bags')
+    bags[0][2] = nil; changed(0)
     money = 5; fire('PLAYER_MONEY'); assert(F.money.text == '5c'); money = 12345
     assert(#F.bags == 5 and F.bags[1].icon.shown and not F.bags[2].icon.shown)
     local b = F.bags[2]

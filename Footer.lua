@@ -89,6 +89,8 @@ function F.Paint()
     end
     if F.key then F.key:SetAlpha(B.Window.KeyringShown() and 1 or .55) end
     local free, slots = B.Space(B.BagIds().regular)
-    F.free:SetText(('%d / %d free'):format(free, slots))
+    local text = ('%d / %d free'):format(free, slots)
+    F.free:SetText(text)
+    B.Window.frame.free:SetText(text)               -- the same count in the toolbar
     F.money:SetText(API.Money(GetMoney()))
 end

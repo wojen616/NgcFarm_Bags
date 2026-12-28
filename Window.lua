@@ -1,5 +1,5 @@
 local _, ns = ...
--- The bags window: toolbar (NgcFarm, Sort, Split, Close), search, the regular slots in one grid
+-- The bags window: toolbar (NgcFarm, free slots, Sort, Split, Close), search, the regular slots in one grid
 -- (after Split in categories, each with its name and a gap), the keyring
 -- while it is opened, the Reagent Bag in its own row at the bottom, the footer (Footer.lua).
 --  * Closed: bag events only mark bags as changed; nothing is drawn.
@@ -183,6 +183,11 @@ function W.Create()
     f.main.icon:SetSize(20, 20); f.main.icon:SetPoint('CENTER')
     f.main.icon:SetTexture('Interface\\AddOns\\NgcFarm\\Media\\icon')
     hover(f.main, 'NgcFarm', {'Open the NgcFarm window.'})
+    -- free slots, between the NgcFarm icon and Sort; Footer.Paint fills it
+    local dim = theme().dim
+    f.free = kit().label(bar, '', 0, 0, 84, 12)
+    f.free:ClearAllPoints(); f.free:SetPoint('LEFT', f.main, 'RIGHT', 8, 0)
+    f.free:SetTextColor(dim[1], dim[2], dim[3])
 
     f.sort = kit().button(bar, 'Sort', 0, 0, 84, function()
         local ok, why = B.Sort()
