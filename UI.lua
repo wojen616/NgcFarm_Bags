@@ -12,6 +12,7 @@ UI.SETTINGS = {
     {key = 'split', text = 'Split button', tip = {'Split moves your items in order by type:', 'weapons, armor, consumables, trade goods, quest items, recipes, bags, other.', 'Only when you click it.'}},
     {key = 'headers', text = 'Names above item types', tip = {'Seen after Split, until the next Sort.'}},
     {key = 'categoryGap', text = 'Space between item types', values = B.GAP_ORDER, tip = {'Seen after Split, until the next Sort.', 'Click to change: off, small, medium, large.'}},
+    {key = 'bank', text = 'Bank window', tip = {'The bank in a window like this one, with search, Sort and Split.', "Off: Blizzard's bank. Needs Replace Blizzard bags."}},
     {key = 'replace', text = 'Replace Blizzard bags', get = function() return T.active or B.Get('replace') == true end,
         tip = {'The bag keys and buttons, vendors and the bank open this window.', 'On by default, unless another bag addon is on.'}},
 }
@@ -51,7 +52,7 @@ function UI.Build(page)
     page.status:SetTextColor(dim[1], dim[2], dim[3])
     y = y - 34
     page.open = kit.button(page, 'Open bags', 22, y, 130, UI.Toggle)
-    page.reset = kit.button(page, 'Reset window', 160, y, 130, function() B.Window.ResetPosition() end)
+    page.reset = kit.button(page, 'Reset windows', 160, y, 130, function() B.Window.ResetPosition() end)
     local help = kit.label(page, 'Drag the toolbar to move the window, its bottom left corner to scale it. In the search box, Esc clears it. Chat: /ngcbags (open or close), /ngcbags config (this page).', 22, y - 40, 960, 11)
     help:SetTextColor(dim[1], dim[2], dim[3])
     UI.Paint()

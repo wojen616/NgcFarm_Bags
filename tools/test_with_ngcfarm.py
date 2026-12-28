@@ -27,7 +27,7 @@ test('Bags: page and toolbar with the real NgcFarm', function()
     C_Container = {GetContainerNumSlots = function() return 0 end, GetContainerNumFreeSlots = function() return 0, 0 end,
         ContainerIDToInventoryID = function(b) return 30 + b end}
     local bns = {}
-    for _, name in ipairs({'Core.lua', 'Slots.lua', 'Footer.lua', 'Split.lua', 'Window.lua', 'Takeover.lua', 'UI.lua'}) do
+    for _, name in ipairs({'Core.lua', 'Slots.lua', 'Footer.lua', 'Split.lua', 'Grid.lua', 'Window.lua', 'Takeover.lua', 'Bank.lua', 'UI.lua'}) do
         local f = assert(io.open(BAGS_ROOT .. '/' .. name, 'rb')); local text = f:read('*a'); f:close()
         assert(loadchunk(text, '@' .. name))('NgcFarm_Bags', bns)
     end

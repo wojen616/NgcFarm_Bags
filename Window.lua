@@ -8,17 +8,17 @@ local _, ns = ...
 --    a bag changes. A looted, used or moved item changes only its own slot, so nothing jumps under
 --    the mouse.
 local B = ns.B
-local S = B.Slots
+local S, G = B.Slots, B.Grid
 local W = {dirty = {}}
 B.Window = W
 
 local API = _G.NgcFarmAPI
 local MEDIA = 'Interface\\AddOns\\NgcFarm_Bags\\Media\\'
 B.ICON, B.LOGO = MEDIA .. 'bags', MEDIA .. 'bags_logo'
-local GAP, PAD, BAR = 4, 10, 36                     -- between slots, window edge, toolbar height
+local PAD, BAR = G.PAD, 36                          -- window edge, toolbar height
 local SECTION_HEAD = 26                             -- line and title above the keyring and the Reagent Bag
-local HEADER = 15                                   -- the name above a category
 local SEARCH, FOOT = 31, 32                         -- height of the search row and the footer
+W.BAR, W.SEARCH, W.FOOT = BAR, SEARCH, FOOT
 local MIN_COLUMNS, MAX_COLUMNS = 10, 18
 local DEFAULT_X, DEFAULT_Y = -80, 110               -- from the bottom right corner of the screen
 
@@ -32,6 +32,8 @@ local function hover(f, title, lines)
     end)
     f:SetScript('OnLeave', function() GameTooltip:Hide() end)
 end
+
+W.Hover = hover
 
 -- Opens the NgcFarm window, or brings it to the front when it is already open.
 function W.OpenNgcFarm()
@@ -69,6 +71,7 @@ function W.SetScale(scale)
     B.DB().windowScale = math.floor(scale * 100 + .5) / 100
     B.DB().windowScale = W.Scale()
     W.Anchor()
+    B.Bank.Anchor()                                 -- one scale for both windows
 end
 -- The grip: the left edge follows the mouse. The slots are laid out anew (whole pixels) at the end.
 function W.StartScaling()
@@ -87,22 +90,22 @@ function W.StopScaling()
     if not W.scaling then return end
     W.scaling = nil
     W.frame.grip:SetScript('OnUpdate', nil)
-    W.Rebuild()
+    W.Rebuild(); B.Bank.Rebuild()
 end
 function W.CursorX() return (GetCursorPosition()) / UIParent:GetEffectiveScale() end
 function W.ResetPosition()
-    B.DB().windowPos, B.DB().windowScale = nil, nil
+    B.DB().windowPos, B.DB().windowScale, B.DB().bankPos = nil, nil, nil
     if W.frame then W.Anchor(); W.Rebuild() end
+    B.Bank.Anchor(); B.Bank.Rebuild()
 end
 
 ---------------------------------------------------------------------------------------------
 -- The frame
 ---------------------------------------------------------------------------------------------
-function W.Create()
-    if W.frame then return W.frame end
-    local T, g = theme(), kit().GOLD
-    local f = CreateFrame('Frame', 'NgcFarmBagsWindow', UIParent, 'BackdropTemplate')
-    W.frame = f
+-- A window with the toolbar to drag it by; the bank is made with it too.
+function W.NewFrame(name, moved)
+    local T = theme()
+    local f = CreateFrame('Frame', name, UIParent, 'BackdropTemplate')
     f:Hide()
     f:SetSize(430, 300)
     f:SetFrameStrata('HIGH')
@@ -114,11 +117,36 @@ function W.Create()
     kit().skin(bar, T.side or T.card, T.side or T.card)
     bar:EnableMouse(true); bar:RegisterForDrag('LeftButton')
     bar:SetScript('OnDragStart', function() f:StartMoving() end)
-    bar:SetScript('OnDragStop', function() f:StopMovingOrSizing(); W.SavePosition() end)
+    bar:SetScript('OnDragStop', function() f:StopMovingOrSizing(); moved() end)
     f.bar = bar
     local rule = f:CreateTexture(nil, 'ARTWORK')
     rule:SetPoint('TOPLEFT', 1, -BAR); rule:SetPoint('TOPRIGHT', -1, -BAR); rule:SetHeight(1)
     rule:SetColorTexture(T.line[1], T.line[2], T.line[3], 1)
+    f.close = kit().button(bar, '|cffff3b3bx|r', 0, 0, 30, function() f:Hide() end)
+    f.close:ClearAllPoints(); f.close:SetPoint('RIGHT', bar, 'RIGHT', -6, 0)
+    hover(f.close, 'Close', {})
+    return f
+end
+-- by item name; other items are dimmed
+function W.NewSearch(f, changed)
+    local dim = theme().dim
+    f.search = kit().edit(f, PAD, -BAR - 7, 200)
+    f.search:SetPoint('TOPRIGHT', -PAD, -BAR - 7)
+    f.search.hint = kit().label(f.search, 'Search', 8, -5, 120, 12)
+    f.search.hint:SetTextColor(dim[1], dim[2], dim[3])
+    f.search:SetScript('OnTextChanged', function(self)
+        local text = self:GetText() or ''
+        self.hint:SetShown(text == '')
+        changed(text)
+    end)
+    f.search:SetScript('OnEscapePressed', function(self) self:SetText(''); self:ClearFocus() end)
+end
+function W.Create()
+    if W.frame then return W.frame end
+    local g = kit().GOLD
+    local f = W.NewFrame('NgcFarmBagsWindow', function() W.SavePosition() end)
+    local bar = f.bar
+    W.frame = f
 
     f.main = kit().button(bar, '', 6, -5, 30, W.OpenNgcFarm)
     f.main.icon = f.main:CreateTexture(nil, 'ARTWORK')
@@ -148,21 +176,7 @@ function W.Create()
         return {'Moves your items in order by type.', 'Not the Reagent Bag or the keyring.'}
     end)
 
-    f.close = kit().button(bar, '|cffff3b3bx|r', 0, 0, 30, function() W.Close() end)
-    f.close:ClearAllPoints(); f.close:SetPoint('RIGHT', bar, 'RIGHT', -6, 0)
-    hover(f.close, 'Close', {})
-
-    -- by item name; other items are dimmed
-    f.search = kit().edit(f, PAD, -BAR - 7, 200)
-    f.search:SetPoint('TOPRIGHT', -PAD, -BAR - 7)
-    f.search.hint = kit().label(f.search, 'Search', 8, -5, 120, 12)
-    f.search.hint:SetTextColor(T.dim[1], T.dim[2], T.dim[3])
-    f.search:SetScript('OnTextChanged', function(self)
-        local text = self:GetText() or ''
-        self.hint:SetShown(text == '')
-        W.Search(text)
-    end)
-    f.search:SetScript('OnEscapePressed', function(self) self:SetText(''); self:ClearFocus() end)
+    W.NewSearch(f, function(text) W.Search(text) end)
 
     local function section(title)
         local s = {rule = f:CreateTexture(nil, 'ARTWORK'), title = kit().label(f, title, PAD, 0, 200, 11)}
@@ -188,7 +202,7 @@ function W.Create()
     grip:SetScript('OnMouseDown', function(_, button) if button == 'LeftButton' then W.StartScaling() end end)
     grip:SetScript('OnMouseUp', function(_, button)
         W.StopScaling()
-        if button == 'RightButton' then W.SetScale(1); W.Rebuild(); grip.tip() end
+        if button == 'RightButton' then W.SetScale(1); W.Rebuild(); B.Bank.Rebuild(); grip.tip() end
     end)
     grip:SetScript('OnHide', W.StopScaling)
     grip:SetScript('OnEnter', grip.tip)
@@ -218,12 +232,14 @@ local function lower(text)
     return (text:lower():gsub('\195([\128-\150\152-\158])', function(c) return '\195' .. string.char(c:byte() + 32) end))
 end
 W.query = ''
-function W.Matches(name)
-    if W.query == '' then return true end
-    return type(name) == 'string' and lower(name):find(W.query, 1, true) ~= nil
+function W.Query(text) return lower(text:match('^%s*(.-)%s*$')) end
+function W.Fits(name, query)
+    if query == '' then return true end
+    return type(name) == 'string' and lower(name):find(query, 1, true) ~= nil
 end
+function W.Matches(name) return W.Fits(name, W.query) end
 function W.Search(text)
-    local query = lower(text:match('^%s*(.-)%s*$'))
+    local query = W.Query(text)
     if query == W.query then return end
     W.query = query
     if W.IsShown() then S.Each(function(cell) S.PaintSearch(cell) end) end
@@ -247,27 +263,14 @@ function W.Sizes()
     if W.KeyringShown() then for _, bag in ipairs(ids.keyring) do out[#out + 1] = 'k' .. B.NumSlots(bag) end end
     return table.concat(out, ',')
 end
--- The labels above the categories, made once and used again.
 W.headers = {}
-function W.Header(i, text)
-    local label = W.headers[i]
-    if not label then
-        local dim = theme().dim
-        label = kit().label(W.frame, '', 0, 0, 160, 11)
-        label:SetTextColor(dim[1], dim[2], dim[3])
-        W.headers[i] = label
-    end
-    label:SetText(text); label:Show()
-    return label
-end
 function W.Layout()
     local f = W.frame
     for _, label in ipairs(W.headers) do label:Hide() end
     S.Measure(f)
     S.Ensure(f)
-    S.Begin()
-    local gap = S.Snap(GAP, f, 1)
-    local step = S.size + gap
+    S.Begin(W)
+    local step, gap = G.Step(f)
     local order = B.Order()
     local function slotsOf(bags)
         local list = {}
@@ -276,44 +279,7 @@ function W.Layout()
     end
     local reagent = slotsOf(B.BagIds().reagent)
     local columns = W.Columns(#order, #reagent)
-    local function grid(list, top)
-        for i, e in ipairs(list) do
-            local cell = S.Get(e.bag, e.slot)
-            if cell then S.Place(cell, f, PAD + (i - 1) % columns * step, top - math.floor((i - 1) / columns) * step) end
-        end
-        return top - math.ceil(#list / columns) * step
-    end
-    -- Each group together, the next one beside it when it fits into the row, or below; between them the
-    -- category gap, in both directions.
-    local function groups(list, top)
-        local extra = B.GAPS[B.Get('categoryGap')]
-        local between, width = extra > 0 and S.Snap(extra, f, 1) or 0, columns * step - gap
-        local head = B.Get('headers') and S.Snap(HEADER, f, 1) or 0
-        local x, i, count = 0, 1, 0
-        top = top - head
-        while i <= #list do
-            local n = 1
-            while list[i + n] and list[i + n].group == list[i].group do n = n + 1 end
-            -- a small group is as wide as its name
-            local wide, label = n * step - gap, nil
-            if head > 0 then
-                count = count + 1
-                label = W.Header(count, B.GroupName(list[i].group))
-                wide = math.max(wide, S.Snap(label:GetStringWidth() + 4, f, 1))
-            end
-            if x > 0 and x + wide > width + .01 then x, top = 0, top - step - between - head end
-            if label then label:ClearAllPoints(); label:SetPoint('TOPLEFT', PAD + x, top + head) end
-            for k = 0, n - 1 do
-                local cell = S.Get(list[i + k].bag, list[i + k].slot)
-                if cell then S.Place(cell, f, PAD + x + k % columns * step, top - math.floor(k / columns) * step) end
-            end
-            top = top - (math.ceil(n / columns) - 1) * step
-            x = x + wide + gap + between      -- past the width after several rows
-            i = i + n
-        end
-        return #list > 0 and top - step or top
-    end
-    local y = (B.SplitView() and groups or grid)(order, -BAR - SEARCH - PAD + 2)
+    local y = G.Lay(W, order, columns, -BAR - SEARCH - PAD + 2, B.SplitView())
     local function section(s, list)
         s.rule:SetShown(#list > 0); s.title:SetShown(#list > 0)
         if #list == 0 then return end
@@ -321,11 +287,11 @@ function W.Layout()
         s.rule:ClearAllPoints()
         s.rule:SetPoint('TOPLEFT', PAD, y); s.rule:SetPoint('TOPRIGHT', -PAD, y)
         s.title:ClearAllPoints(); s.title:SetPoint('TOPLEFT', PAD, y - 7)
-        y = grid(list, y - SECTION_HEAD + 2)
+        y = G.Lay(W, list, columns, y - SECTION_HEAD + 2)
     end
     section(f.keyring, W.KeyringShown() and slotsOf(B.BagIds().keyring) or {})
     section(f.reagent, reagent)
-    S.End()
+    S.End(W)
     f:SetSize(PAD * 2 + columns * step - gap, -y - gap + PAD + FOOT)
     W.order, W.columns, W.reagentSlots, W.sizes = order, columns, #reagent, W.Sizes()
 end

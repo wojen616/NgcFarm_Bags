@@ -54,7 +54,8 @@ local function flat(texture, r, g, b, a)
     texture:ClearAllPoints(); texture:SetAllPoints()
 end
 
-local function make(bag, slot, window)
+-- host: the window's module (B.Window or B.Bank): .frame, .Matches
+local function make(bag, slot, window, host)
     local holder = S.holders[bag]
     if not holder then
         holder = CreateFrame('Frame', nil, window)
@@ -64,7 +65,7 @@ local function make(bag, slot, window)
     end
     local btn = CreateFrame('ItemButton', nil, holder, 'ContainerFrameItemButtonTemplate')
     btn:SetID(slot)
-    local cell = {button = btn, bag = bag, slot = slot}
+    local cell = {button = btn, bag = bag, slot = slot, host = host}
     -- NgcFarm look: flat dark slot, square icon, thin border
     local bg = btn:CreateTexture(nil, 'BACKGROUND')
     bg:SetAllPoints(); bg:SetColorTexture(EMPTY[1], EMPTY[2], EMPTY[3], EMPTY[4])
@@ -106,17 +107,21 @@ end
 function S.Get(bag, slot) return S.cells[bag] and S.cells[bag][slot] end
 
 -- Makes the missing buttons of every bag. Returns false when a fight prevents it.
-function S.Ensure(window)
+function S.EnsureBags(bags, window, host)
     local complete, fight = true, B.InCombat()
-    local ids = B.BagIds()
-    for _, list in ipairs({ids.regular, ids.reagent, ids.keyring}) do
-        for _, bag in ipairs(list) do
-            for slot = 1, B.NumSlots(bag) do
-                if not S.Get(bag, slot) then
-                    if fight then complete = false else make(bag, slot, window) end
-                end
+    for _, bag in ipairs(bags) do
+        for slot = 1, B.NumSlots(bag) do
+            if not S.Get(bag, slot) then
+                if fight then complete = false else make(bag, slot, window, host) end
             end
         end
+    end
+    return complete
+end
+function S.Ensure(window)
+    local ids, complete = B.BagIds(), true
+    for _, list in ipairs({ids.regular, ids.reagent, ids.keyring}) do
+        if not S.EnsureBags(list, window, B.Window) then complete = false end
     end
     S.missing = not complete
     return complete
@@ -136,7 +141,7 @@ function S.MakeSpares(window)
                     B.Later(0, function() sparing = nil; S.MakeSpares(window) end)
                     return
                 end
-                make(bag, slot, window)
+                make(bag, slot, window, B.Window)
                 left = left - 1
             end
         end
@@ -157,12 +162,15 @@ function S.Place(cell, window, x, y)
     btn:Show()
 end
 -- A new layout: Begin, Place for every slot shown, End hides the rest (slots of a bag taken off).
-function S.Begin()
-    for _, slots in pairs(S.cells) do for _, cell in pairs(slots) do cell.placed = nil end end
-end
-function S.End()
+-- Only the slots of one window.
+function S.Begin(host)
     for _, slots in pairs(S.cells) do
-        for _, cell in pairs(slots) do if not cell.placed then cell.button:Hide() end end
+        for _, cell in pairs(slots) do if cell.host == host then cell.placed = nil end end
+    end
+end
+function S.End(host)
+    for _, slots in pairs(S.cells) do
+        for _, cell in pairs(slots) do if cell.host == host and not cell.placed then cell.button:Hide() end end
     end
 end
 
@@ -195,11 +203,11 @@ function S.PaintLock(cell, info)
 end
 function S.PaintSearch(cell, info)
     if info == nil then info = B.Info(cell.bag, cell.slot) end
-    cell.dim:SetShown(info and not B.Window.Matches(info.itemName) and true or false)
+    cell.dim:SetShown(info and not cell.host.Matches(info.itemName) and true or false)
 end
 -- Marks the slots of one bag (nil: none).
-function S.MarkBag(bag)
-    S.Each(function(cell) cell.mark:SetShown(cell.bag == bag) end)
+function S.MarkBag(bag, host)
+    S.Each(function(cell) cell.mark:SetShown(cell.bag == bag) end, nil, host)
 end
 function S.Paint(cell)
     local btn, bag, slot = cell.button, cell.bag, cell.slot
@@ -224,11 +232,12 @@ function S.Paint(cell)
         if cell.id then btn:UpdateTooltip() else GameTooltip:Hide() end
     end
 end
--- Each shown slot of one bag, or of all bags.
-function S.Each(fn, bag)
+-- Each shown slot of one bag, or of all bags, in the bags window or the window of host.
+function S.Each(fn, bag, host)
+    host = host or B.Window
     for id, slots in pairs(S.cells) do
         if bag == nil or bag == id then
-            for _, cell in pairs(slots) do if cell.placed then fn(cell) end end
+            for _, cell in pairs(slots) do if cell.placed and cell.host == host then fn(cell) end end
         end
     end
 end

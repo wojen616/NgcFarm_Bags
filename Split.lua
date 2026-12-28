@@ -12,6 +12,8 @@ local _, ns = ...
 --  * Nothing is kept on the cursor between two passes: a fight can stop it at any time.
 -- Blizzard's Sort is a separate thing: neither calls the other, and they never run together.
 local B = ns.B
+-- What it works on: the bags, or the bank (Bank.lua). key: B.SplitView
+local BAGS = {key = 'splitView', Bags = function() return B.BagIds().regular end}
 local P = {BATCH = 8, TIMEOUT = 3, CURSOR_WAIT = 5, PASSES = 80}
 B.Split = P
 
@@ -35,9 +37,9 @@ function P.CursorBusy()
 end
 
 -- The slots Split may use: {bag, slot, id}; stay = how many items are left where they are.
-function P.Read(refused)
+function P.Read(refused, target)
     local slots, stay = {}, 0
-    for _, bag in ipairs(B.BagIds().regular) do
+    for _, bag in ipairs((target or BAGS).Bags()) do
         if not B.SpecialBag(bag) then
             for slot = 1, B.NumSlots(bag) do
                 local id, locked = itemAt(bag, slot)
@@ -82,10 +84,10 @@ function P.Plan(slots, limit)
     return moves
 end
 
-function P.Start()
+function P.Start(target)
     local ok, why = P.Can()
     if not ok then return false, why end
-    P.run = {refused = {}, sent = {}, passes = 0}
+    P.run = {target = target or BAGS, refused = {}, sent = {}, passes = 0}
     B.Notify('split')
     P.Pass()
     return true
@@ -96,7 +98,7 @@ function P.Finish(why)
     if not run then return end
     P.run = nil
     B.Notify('split')
-    B.SetView(true)
+    B.SetView(true, run.target.key)
     if why then B.Say('Split stopped: ' .. why)
     elseif (run.stay or 0) > 0 then
         B.Say(('Split done. %d %s could not be moved and stayed.'):format(run.stay, run.stay == 1 and 'item' or 'items'))
@@ -115,7 +117,7 @@ function P.Pass()
     run.cursorSince = nil
     run.passes = run.passes + 1
     if run.passes > P.PASSES then return P.Finish('the bags keep changing.') end
-    local slots, stay = P.Read(run.refused)
+    local slots, stay = P.Read(run.refused, run.target)
     run.stay = stay
     local moves = P.Plan(slots, P.BATCH)
     if #moves == 0 then return P.Finish() end

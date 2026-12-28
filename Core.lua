@@ -3,15 +3,17 @@ local _, ns = ...
 --   Core.lua      settings, bag ids, the order of the slots, Blizzard's sort
 --   Slots.lua     the item buttons (Blizzard's own template, NgcFarm look)
 --   Split.lua     the Split button: items in order by category, in the bags themselves
+--   Grid.lua      lays slots out: a plain grid, or in named groups after Split
 --   Window.lua    the window, its layout and the bag events
 --   Footer.lua    the bottom bar: bags put on, keyring, free slots, gold
 --   Takeover.lua  opens this window in place of Blizzard's bags
+--   Bank.lua      the bank window, in place of Blizzard's
 --   UI.lua        the settings page in the NgcFarm window, module registration, chat commands
 -- Checked against Blizzard's UI source of the client (wow-ui-source, branch forever, 1.60.1.71619).
 --
 -- The window always draws the real slots in their real order; it never shows an item where it is not.
 -- Items move only by the player's hand, by Blizzard's sort (Sort) or by a click on Split.
-local B = {VERSION = '0.6.0'}
+local B = {VERSION = '0.7.0'}
 ns.B = B
 _G.NgcFarmBags = B
 
@@ -42,6 +44,7 @@ B.DEFAULTS = {
     split = true,               -- the Split button works
     headers = true,             -- the name above each category after Split
     categoryGap = 'medium',     -- space between the categories after Split: a key of B.GAPS
+    bank = true,                -- the bank in our own window, while our bags replace Blizzard's
     replace = 'auto',           -- in place of Blizzard's bags: 'auto' (unless another bag addon runs), true, false
 }
 B.GAPS = {off = 0, small = 6, medium = 12, large = 20}      -- on top of the space between slots
@@ -189,15 +192,16 @@ end
 -- has a group, and the window leaves a gap where it changes. A free slot between items belongs to the
 -- items before it, the free slots at the end are a group, and so is each bag for one kind of item.
 ---------------------------------------------------------------------------------------------
-function B.SplitView() return B.DB().splitView == true and B.Get('split') and (B.Get('headers') or B.Get('categoryGap') ~= 'off') end
-function B.SetView(split)
-    B.DB().splitView = split and true or false
+-- key: where it is kept, 'splitView' for the bags; the bank has its own (Bank.lua).
+function B.SplitView(key) return B.DB()[key or 'splitView'] == true and B.Get('split') and (B.Get('headers') or B.Get('categoryGap') ~= 'off') end
+function B.SetView(split, key)
+    B.DB()[key or 'splitView'] = split and true or false
     B.Notify('view')
 end
-function B.Order()
-    local list, split = {}, B.SplitView()
+function B.Order(bags, key)
+    local list, split = {}, B.SplitView(key)
     local special = {}
-    for _, bag in ipairs(B.BagIds().regular) do
+    for _, bag in ipairs(bags or B.BagIds().regular) do
         local own = split and B.NumSlots(bag) > 0 and B.SpecialBag(bag)
         for slot = 1, B.NumSlots(bag) do
             local e = {bag = bag, slot = slot}
@@ -231,13 +235,14 @@ function B.CanSort()
     if B.Split and B.Split.run then return false, 'Split is running.' end
     return true
 end
-function B.Sort()
+-- target: {key, Sort} of another window than the bags (Bank.lua).
+function B.Sort(target)
     local ok, why = B.CanSort()
     if not ok then return false, why end
     B.Sound('UI_BAG_SORTING_01')
-    B.SetView(false)
+    B.SetView(false, target and target.key)
     B.sortUntil = B.Now() + B.SORT_SETTLE
-    C_Container.SortBags()
+    if target then target.Sort() else C_Container.SortBags() end
     return true
 end
 function B.Sorting() return B.sortUntil ~= nil and B.Now() <= B.sortUntil end

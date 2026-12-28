@@ -1,8 +1,8 @@
 ## Interface: 16001
 ## Title: NgcFarm Bags
-## Notes: NgcFarm module: all your bags in one window with the Reagent Bag in its own row, item quality borders, items split by type, search, keyring and gold.
+## Notes: NgcFarm module: all your bags in one window with the Reagent Bag in its own row, item quality borders, items split by type, search, keyring and gold. The bank too.
 ## Author: msngc
-## Version: 0.6.0
+## Version: 0.7.0
 ## Dependencies: NgcFarm
 ## IconTexture: Interface\AddOns\NgcFarm_Bags\Media\bags
 ## X-NgcFarm-Module: bags
@@ -13,6 +13,8 @@ Core.lua
 Slots.lua
 Footer.lua
 Split.lua
+Grid.lua
 Window.lua
 Takeover.lua
+Bank.lua
 UI.lua

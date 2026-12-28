@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 (2026-12-28)
+- **Bank window** in place of Blizzard's, in the look of the bags: all bank slots in one grid, search, Sort
+  (Blizzard's), Split, the bags in the bank, free slots, buying a slot.
+- The Warband bank, where you can open it: a button in the toolbar switches to it; depositing items and gold.
+- Setting: Bank window. EllesmereUI Bags' bank is hidden when this module was turned on over it by hand.
+
 ## 0.6.0 (2026-12-28)
 - A grip in the bottom left corner scales the whole window; right-click sets 100%. The scale is saved.
 

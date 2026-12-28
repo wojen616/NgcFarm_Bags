@@ -11,7 +11,7 @@ F.__index = function(_, k) return F[k] end
 for _, k in ipairs({'SetAllPoints', 'ClearAllPoints', 'SetVertexColor', 'SetTexCoord', 'SetAlpha', 'SetFont', 'SetBackdrop',
     'SetBackdropColor', 'SetBackdropBorderColor', 'SetJustifyH', 'SetTextColor', 'SetFrameStrata', 'SetClampedToScreen', 'SetMovable', 'EnableMouse',
     'RegisterForDrag', 'RemoveMaskTexture', 'StartMoving', 'StopMovingOrSizing', 'Raise', 'SetOwner', 'UpdateQuestItem', 'UpdateNewItem',
-    'UpdateJunkItem', 'AddLine', 'RegisterForClicks', 'ClearFocus'}) do F[k] = function() end end
+    'UpdateJunkItem', 'AddLine', 'RegisterForClicks', 'ClearFocus', 'SetPassThroughButtons', 'SetPropagateMouseMotion'}) do F[k] = function() end end
 function F:SetColorTexture(...) self.color = {...} end
 function F:SetScript(k, v) self.scripts[k] = v end
 function F:HookScript(k, fn) self.hooks = self.hooks or {}; self.hooks[k] = fn end
@@ -47,6 +47,10 @@ function F:SetDesaturated(v) self.desaturated = v end
 function F:SetCooldown(s, d) self.cooldown = {s, d} end
 function F:Clear() self.cooldown = nil end
 function F:GetRight() return self.right end
+function F:GetLeft() return self.left end
+function F:GetTop() return self.top end
+function F:SetAttribute(k, v) self.attributes = self.attributes or {}; self.attributes[k] = v end
+function F:SetBagItem(b, s) call('bagtip:' .. b .. ':' .. s) end
 function F:GetBottom() return self.bottom end
 function F:GetOwner() return self.owner end
 function F:GetNormalTexture() return self.normalTexture end
@@ -75,7 +79,7 @@ function CreateFrame(kind, name, parent, template)
     end
     return f
 end
-UIParent = CreateFrame('Frame', 'UIParent'); UIParent.right, UIParent.bottom = 1000, 0
+UIParent = CreateFrame('Frame', 'UIParent'); UIParent.right, UIParent.bottom, UIParent.left, UIParent.top = 1000, 0, 0, 800
 GameTooltip = CreateFrame('GameTooltip', 'GameTooltip')
 DEFAULT_CHAT_FRAME = {AddMessage = function(_, m) chat[#chat + 1] = m end}
 UISpecialFrames, SlashCmdList = {}, {}
@@ -96,7 +100,7 @@ end
 function CooldownFrame_Set(cd, start, duration, enable) if enable ~= 0 and duration > 0 then cd:SetCooldown(start, duration) else cd:Clear() end end
 
 -- Items: class, subclass, quality
-Enum = {BagIndex = {Keyring = -1, Backpack = 0, ReagentBag = 5},
+Enum = {BankType = {Character = 0, Account = 2}, BagIndex = {Characterbanktab = -2, Accountbanktab = -3, Keyring = -1, Backpack = 0, ReagentBag = 5},
     ItemClass = {Consumable = 0, Container = 1, Weapon = 2, Armor = 4, Reagent = 5, Tradegoods = 7, Questitem = 12, Miscellaneous = 15}}
 Constants = {InventoryConstants = {NumBagSlots = 4, NumReagentBagSlots = 1}}
 local ITEMS = {[10] = {2, 7, 3}, [11] = {4, 1, 2}, [12] = {0, 1, 1}, [13] = {7, 5, 1}, [14] = {4, 1, 0}, [15] = {7, 6, 1}}
@@ -124,7 +128,8 @@ for _, k in ipairs({'SplitContainerItem', 'UseContainerItem'}) do C_Container[k]
 -- The server: a drop locks both slots; after DELAY they trade places (the same item would merge).
 local held, DELAY, REFUSE, moves
 function C_Container.PickupContainerItem(b, s)
-    assert(b >= 0 and b <= 4, 'only the regular bags are touched: ' .. b)
+    if b == -2 then return call('bankbag:' .. s) end
+    assert(BANK_MAY and BANK_MAY[b] or not BANK_MAY and b >= 0 and b <= 4, 'only the regular bags are touched: ' .. b)
     assert(not combat, 'moved in combat'); assert(MAY_MOVE, 'moved without a click on Split')
     local it = bags[b][s]
     if not held then
@@ -158,7 +163,7 @@ function PickupBagFromSlot(inv) call('pickup:' .. inv) end
 function PutKeyInKeyRing() call('putkey') end
 function GetInventoryItemTexture(_, inv) return (size[inv - 30] or 0) > 0 and 'bag' or nil end
 function GetMoney() return money end
-ConsolePort = {AddInterfaceCursorFrame = function(_, f) call('consoleport'); assert(f == NgcFarmBagsWindow and f.scripts.OnShow and f.scripts.OnHide and not f.shown) end}
+ConsolePort = {AddInterfaceCursorFrame = function(_, f) call('consoleport'); assert((f == NgcFarmBagsWindow or f == NgcFarmBankWindow) and f.scripts.OnShow and f.scripts.OnHide and not f.shown) end}
 local loadedAddons = {}
 C_AddOns = {IsAddOnLoaded = function(n) return loadedAddons[n] or false end}
 local gamepad = false
@@ -215,6 +220,33 @@ else
     end
 end
 
+-- The bank: tab 6 is the bank itself, 7 and 8 are bag slots, 12 is the Warband bank.
+BankFrame = CreateFrame('Frame', 'BankFrame', UIParent); BankFrame.shown = false
+BankFrame.scripts.OnShow = function() if BankFrame.parent.shown then call('blizzard bank seen') end end
+local BANK
+local function setBank() BANK = {tabs = {[0] = {6, 7}, [2] = {12}}, view = {[0] = true, [2] = false}, price = 1000}; for _, b in ipairs({6, 7, 8, 12}) do bags[b] = {} end; size[6], size[7], size[12] = 24, 0, 20; bags[-2] = {} end
+C_Bank = {
+    CanViewBank = function(t) return BANK.view[t] end,
+    FetchPurchasedBankTabData = function(t) local o = {}; for i, id in ipairs(BANK.tabs[t]) do o[i] = {ID = id} end return o end,
+    FetchBankLockedReason = function(t) if t == 2 then return BANK.locked end end,
+    FetchMaxNumBankTabs = function(t) return t == 0 and 3 or 1 end,
+    CanPurchaseBankTab = function(t) return t == 0 and #BANK.tabs[0] < 3 end,
+    FetchNextPurchasableBankTabData = function() return {tabCost = BANK.price, canAfford = true} end,
+    CloseBankFrame = function() call('CloseBankFrame') end,
+    DoesBankTypeSupportAutoDeposit = function(t) return t == 2 end, DoesBankTypeSupportMoneyTransfer = function(t) return t == 2 end,
+    CanDepositMoney = function() return true end, CanWithdrawMoney = function() return true end, FetchDepositedMoney = function() return 77 end,
+    AutoDepositItemsIntoBank = function(t) call('auto:' .. t) end,
+    IsItemAllowedInBankType = function(_, at) return bags[at[1]][at[2]].id ~= 12 end,
+}
+C_Container.SortBank = function(t) call('SortBank:' .. t) end
+ItemLocation = {CreateFromBagAndSlot = function(_, b, s) return {b, s} end}
+C_Item.DoesItemExist = function(at) return bags[at[1]][at[2]] ~= nil end
+C_Item.CanBeRefunded = function(at) return bags[at[1]][at[2]].refund or false end
+local modifier = false
+function IsModifiedClick() return modifier end
+function StaticPopup_Show(n, _, _, data) call('popup:' .. n .. ':' .. data.bankType) end
+function StaticPopup_Hide() end
+
 -- NgcFarm's module API
 NgcFarmDB = {}
 local registered
@@ -233,7 +265,7 @@ NgcFarmAPI = {
 SlashCmdList.NGCFARM = function(a) call('ngcfarm:' .. a) end
 
 local ns = {}
-for _, name in ipairs({'Core.lua', 'Slots.lua', 'Footer.lua', 'Split.lua', 'Window.lua', 'Takeover.lua', 'UI.lua'}) do assert(loadfile(name))('NgcFarm_Bags', ns) end
+for _, name in ipairs({'Core.lua', 'Slots.lua', 'Footer.lua', 'Split.lua', 'Grid.lua', 'Window.lua', 'Takeover.lua', 'Bank.lua', 'UI.lua'}) do assert(loadfile(name))('NgcFarm_Bags', ns) end
 local B = ns.B
 local S, W, T = B.Slots, B.Window, B.Takeover
 local function fire(event, ...) if W.events.events[event] then W.events.scripts.OnEvent(W.events, event, ...) end end
@@ -254,13 +286,17 @@ local function census()
     for b = -1, 5 do for _, it in pairs(bags[b]) do n[#n + 1] = it.id .. 'x' .. it.count end end
     table.sort(n); return table.concat(n, ' ')
 end
+local function bankEvent(event, ...) if B.Bank.events.events[event] then B.Bank.events.scripts.OnEvent(B.Bank.events, event, ...) end end
+local function openBank() BankFrame:Show(); bankEvent('BANKFRAME_OPENED'); step() end
+local function closeBank() bankEvent('BANKFRAME_CLOSED'); BankFrame:Hide(); step() end
 local function test(name, fn) tests[#tests + 1] = {name, fn} end
 local function reset()
     combat, cursor = false, false; step(10)
     held, DELAY, REFUSE, moves, MAY_MOVE, FAMILY, NAMES, DEAD = nil, .1, nil, 0, false, nil, nil, nil
     CloseAllBags(); W.Hide(); step(10)
-    setBags(); COMBINED = true; loadedAddons = {}; gamepad = false; NgcFarmDB = {}
-    T.Apply(); fire('PLAYER_REGEN_ENABLED'); step(10); calls = {}; sounds = {}; chat = {}; GameTooltip.owner = nil
+    if B.Bank.open then closeBank() end
+    setBags(); setBank(); BANK_MAY, modifier, EnhanceQoL = nil, false, nil; COMBINED = true; loadedAddons = {}; gamepad = false; NgcFarmDB = {}
+    T.Apply(); B.Bank.Apply(); fire('PLAYER_REGEN_ENABLED'); step(10); calls = {}; sounds = {}; chat = {}; GameTooltip.owner = nil
 end
 
 test('registered, defaults on', function()
@@ -606,6 +642,96 @@ test('settings page', function()
     registered.OnShow(page); assert(page.status.text:find('in place of', 1, true))
 end)
 
+local K = B.Bank
+test('bank: our window in place of Blizzard\'s, with the bags; closes with it', function()
+    put(6, 3, 10); put(0, 1, 11); openBank()
+    assert(K.IsShown() and W.IsShown() and #K.order == 24 and not calls['blizzard bank seen'])
+    local c = S.Get(6, 3); assert(c.button:GetID() == 3 and c.button:GetParent():GetID() == 6 and c.id == 10 and c.button:IsShown())
+    assert(S.Get(0, 1).button:IsShown() and #W.order == 22, 'the bags keep their slots')
+    W.Rebuild(); assert(c.button:IsShown() and c.placed, 'and the bank its own')
+    assert(K.frame.free.text == '23 / 24 free' and not K.frame.extra.shown)
+    closeBank(); assert(not K.IsShown() and not W.IsShown() and not calls.CloseBankFrame)
+end)
+test('bank: bags opened by hand stay; Close and Escape end the visit once', function()
+    ToggleAllBags(); step(); openBank(); K.frame.close.scripts.OnClick()
+    assert(calls.CloseBankFrame == 1 and W.IsShown()); closeBank(); assert(calls.CloseBankFrame == 1)
+    openBank(); local listed; for _, n in ipairs(UISpecialFrames) do if n == 'NgcFarmBankWindow' then listed = true end end
+    assert(listed); K.frame.scripts.OnHide(K.frame); assert(calls.CloseBankFrame == 1, 'Alt-Z keeps it')
+end)
+test('bank: Split and Sort work on the bank only, apart from the bags', function()
+    put(6, 1, 13); put(6, 2, 12); put(6, 5, 10); put(0, 1, 13); put(0, 2, 10); openBank()
+    BANK_MAY = {[6] = true, [7] = true}; MAY_MOVE = true; K.frame.split.scripts.OnClick()
+    for _ = 1, 400 do if not B.Split.run then break end; step() end
+    assert(not B.Split.run and ids(6):find('^10 12 13 0') and ids(0):find('^13 10'), ids(6))
+    assert(K.order[1].group == 1 and K.headers[1].shown and not W.order[1].group and not B.SplitView())
+    K.frame.sort.scripts.OnClick(); assert(calls['SortBank:0'] == 1 and not calls.SortBags and not K.order[1].group)
+end)
+test('bank: closing it stops its Split', function()
+    for s = 1, 20 do put(6, s, ({15, 13, 12, 11, 10})[s % 5 + 1]) end; openBank()
+    BANK_MAY = {[6] = true}; MAY_MOVE = true; K.frame.split.scripts.OnClick(); step(); closeBank()
+    local n = moves; assert(not B.Split.run and chat[1]:find('closed', 1, true)); step(5); assert(moves == n)
+end)
+test('bank: search, new item, lock, a bag put in', function()
+    NAMES = {[10] = 'Sword', [11] = 'Helm'}; put(6, 1, 10); put(6, 2, 11); put(0, 1, 11); openBank()
+    K.frame.search:SetText('SWO'); assert(not S.Get(6, 1).dim.shown and S.Get(6, 2).dim.shown and not S.Get(0, 1).dim.shown)
+    put(6, 4, 11); bankEvent('BAG_UPDATE', 6); step(); assert(S.Get(6, 4).id == 11 and S.Get(6, 4).dim.shown)
+    bags[6][1].locked = true; bankEvent('ITEM_LOCK_CHANGED', 6, 1); assert(S.Get(6, 1).button.icon.desaturated)
+    size[7] = 10; bags[-2][2] = {id = 10, count = 1}; bankEvent('BAG_CONTAINER_UPDATE'); step()
+    assert(#K.order == 34 and K.bags[2].icon.shown and not K.bags[1].shown)
+    K.bags[2].scripts.OnEnter(K.bags[2]); assert(S.Get(7, 1).mark.shown and calls['bagtip:-2:2'] == 1)
+    K.bags[2].scripts.OnClick(); assert(calls['bankbag:2'] == 1)
+end)
+test('bank: Blizzard\'s button over the next slot to buy; none bought yet', function()
+    openBank(); assert(K.buy.shown and K.bags[3].plus.shown and K.buy.attributes.overrideBankType == 0)
+    BANK.tabs[0] = {6, 7, 8}; size[8] = 0; bankEvent('BANK_TABS_CHANGED', 0); step(); assert(not K.buy.shown)
+    BANK.tabs[0] = {}; bankEvent('BANK_TABS_CHANGED', 0); step()
+    assert(K.buy.shown and K.bags[1].shown and K.frame.message.shown and #K.order == 0)
+end)
+test('Warband bank: right-click in the bags goes there, else the game\'s own click', function()
+    BANK.view[2] = true; put(0, 1, 10); put(0, 2, 12); put(0, 3, 11); bags[0][3].refund = true
+    local used = {}; local old = C_Container.UseContainerItem; C_Container.UseContainerItem = function(...) used[#used + 1] = {...} end
+    openBank(); local c = S.Get(0, 1); assert(not (c.catcher and c.catcher.shown), 'character bank: untouched')
+    K.frame.view.scripts.OnClick(); assert(#K.order == 20 and K.frame.extra.shown and K.frame.money.text == '77c' and c.catcher.shown)
+    c.catcher.scripts.OnClick(); assert(#used == 1 and used[1][1] == 0 and used[1][2] == 1 and used[1][4] == 2)
+    S.Get(0, 2).catcher.scripts.OnClick(); S.Get(0, 3).catcher.scripts.OnClick(); S.Get(0, 9).catcher.scripts.OnClick()
+    assert(#used == 1 and #chat == 2); K.frame.deposit.scripts.OnClick(); assert(not calls['auto:2'] and #chat == 3)
+    bags[0][3].refund = nil; K.frame.deposit.scripts.OnClick(); assert(calls['auto:2'] == 1)
+    K.frame.give.scripts.OnClick(); assert(calls['popup:BANK_MONEY_DEPOSIT:2'] == 1)
+    modifier = true; bankEvent('MODIFIER_STATE_CHANGED'); assert(not c.catcher.shown); modifier = false; bankEvent('MODIFIER_STATE_CHANGED'); assert(c.catcher.shown)
+    combat = true; bankEvent('PLAYER_REGEN_DISABLED'); assert(not c.catcher.shown); combat = false; bankEvent('PLAYER_REGEN_ENABLED'); assert(c.catcher.shown)
+    K.frame.view.scripts.OnClick(); assert(not c.catcher.shown and #K.order == 24); K.frame.view.scripts.OnClick()
+    closeBank(); assert(not c.catcher.shown, 'gone with the bank'); C_Container.UseContainerItem = old
+end)
+test('Warband bank in use elsewhere, or the only one', function()
+    BANK.view = {[0] = false, [2] = true}; openBank(); assert(K.type == 2 and #K.order == 20); closeBank()
+    BANK.locked = 1; openBank(); assert(#K.order == 0 and K.frame.message.shown and not K.frame.extra.shown)
+    K.frame.sort.scripts.OnClick(); assert(not calls['SortBank:2'] and #chat == 1)
+end)
+test('bank opened in a fight: missing slots come after it', function()
+    size[6] = 60; combat = true; openBank(); assert(K.missing and not S.Get(6, 60))
+    combat = false; bankEvent('PLAYER_REGEN_ENABLED'); step(); assert(S.Get(6, 60).placed and not K.missing)
+end)
+test('bank off, bags off, another bag addon: Blizzard\'s bank stays', function()
+    assert(K.active and BankFrame.parent ~= UIParent)
+    B.Set('bank', false); assert(not K.active and BankFrame.parent == UIParent); openBank(); assert(not K.IsShown()); closeBank()
+    B.Set('bank', true); assert(K.active); B.Set('replace', false); assert(not K.active and BankFrame.parent == UIParent)
+    loadedAddons.Baganator = true; B.Set('replace', true); assert(T.active and not K.active)
+    loadedAddons = {EnhanceQoLBags = true}; local on = false; EnhanceQoL = {Bags = {IsEnabled = function() return on end}}
+    K.Apply(); assert(K.active, 'loaded, its bags off'); on = true; K.Apply(); assert(not K.active)
+end)
+test('EllesmereUI Bags under ours: its bank is hidden, and given back', function()
+    B.Set('bank', false); EUI_BankFrame = CreateFrame('Frame', 'EUI_BankFrame', UIParent); EUI_BankFrame.shown = false
+    loadedAddons.EllesmereUIBags = true; B.Set('replace', true); B.Set('bank', true)
+    assert(K.active and not EUI_BankFrame.parent.shown); openBank(); assert(K.IsShown()); closeBank()
+    B.Set('bank', false); assert(EUI_BankFrame.parent == UIParent); EUI_BankFrame = nil
+end)
+test('bank window: place saved, scaled with the bags', function()
+    openBank(); K.frame.left, K.frame.top = 100, 700; K.frame.bar.scripts.OnDragStop()
+    local p = NgcFarmDB.modules.bags.bankPos; assert(p.x == 100 and p.y == -100 and K.frame.point[1] == 'TOPLEFT')
+    W.SetScale(1.25); assert(K.frame.scale == 1.25 and K.frame.point[4] == 80); W.ResetPosition(); assert(not NgcFarmDB.modules.bags.bankPos and K.frame.scale == 1)
+end)
+
+setBank()
 T.events.scripts.OnEvent(T.events, 'PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD'); step(2)
 assert(calls.consoleport == 1, 'ConsolePort knows the window')
 for _ = 1, 30 do step() end

@@ -16,12 +16,14 @@ B.Takeover = T
 T.OTHERS = {EllesmereUIBags = 'EllesmereUI Bags', EnhanceQoLBags = 'Enhance QoL Bags', Baganator = 'Baganator', Bagnon = 'Bagnon',
     BetterBags = 'BetterBags', AdiBags = 'AdiBags', ArkInventory = 'ArkInventory', Sorted = 'Sorted', LiteBag = 'LiteBag'}
 
+function T.Loaded(addon)
+    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
+    return loaded and loaded(addon) and true or false
+end
 -- Another loaded bag addon: its name, or nil.
 function T.Conflict()
-    local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded
-    if not loaded then return nil end
     local found = {}
-    for addon, name in pairs(T.OTHERS) do if loaded(addon) then found[#found + 1] = name end end
+    for addon, name in pairs(T.OTHERS) do if T.Loaded(addon) then found[#found + 1] = name end end
     table.sort(found)
     return found[1] and table.concat(found, ', ') or nil
 end
