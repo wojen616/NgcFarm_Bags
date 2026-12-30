@@ -359,6 +359,10 @@ test('Split stops when a fight starts; refused in one', function()
     local before = census(); ToggleAllBags()
     split(function(i) if i == 2 then combat = true; fire('PLAYER_REGEN_DISABLED') end end)
     local n = moves; assert(chat[1]:find('combat', 1, true)); step(5); assert(moves == n and census() == before)
+    for _, can in ipairs({B.CanSort, B.Split.Can}) do
+        local allowed, reason = can()
+        assert(not allowed and reason:find('Unavailable during combat', 1, true))
+    end
     MAY_MOVE = true; W.frame.split.scripts.OnClick(); assert(not B.Split.run and #chat == 2)
 end)
 test('Split: loot meanwhile joins in; an item in hand makes it wait, then stop', function()

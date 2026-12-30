@@ -208,7 +208,7 @@ function W.Create()
     hover(f.split, 'Split', function()
         local ok, why = B.Split.Can()
         if not ok then return {{why, warn = true}} end
-        return {'Moves your items in order by type.', 'Not the Reagent Bag or the keyring.'}
+        return {'Groups items by type in regular bags. Stacks stay intact.', 'Skips specialty bags and the keyring.'}
     end)
 
     W.NewSearch(f, function(text) W.Search(text) end)

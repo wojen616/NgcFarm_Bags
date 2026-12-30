@@ -77,13 +77,17 @@ function K.Create()
     local f = W.NewFrame('NgcFarmBankWindow', function() K.SavePosition() end)
     K.frame = f
     f.view = kit.button(f.bar, '', 6, -5, 110, function() K.Switch() end)
-    W.Hover(f.view, 'Bank', function() return {K.Other() and 'Click for the other bank.' or 'Your bank.'} end)
+    W.Hover(f.view, 'Bank', function()
+        local other = K.Other()
+        if not other then return {K.type == ACCOUNT and 'Warband bank.' or 'Character bank.'} end
+        return {other == ACCOUNT and 'Click to open the Warband bank.' or 'Click to open your character bank.'}
+    end)
     f.sort = tool(f, 'Sort', 25, 'Sort', B.CanSort, {"Blizzard's bank sorting."}, function()
         local ok, why = K.Usable()
         if ok then ok, why = B.Sort(K.Target()) end
         say(ok, why)
     end)
-    f.split = tool(f, 'Split', 115, 'Split', B.Split.Can, {'Moves the items of this bank in order by type.'}, function()
+    f.split = tool(f, 'Split', 115, 'Split', B.Split.Can, {'Groups items in this bank by type. Keeps stacks intact and skips specialty bags.'}, function()
         local ok, why = K.Usable()
         if ok then ok, why = B.Split.Start(K.Target()) end
         say(ok, why)

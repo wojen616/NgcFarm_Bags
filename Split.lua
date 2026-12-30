@@ -26,7 +26,7 @@ end
 function P.Can()
     if not B.Get('split') then return false, 'Split is off in the settings.' end
     if P.run then return false, 'Split is running.' end
-    if B.InCombat() then return false, 'Not in combat.' end
+    if B.InCombat() then return false, 'Unavailable during combat. Try again after the fight.' end
     if B.Sorting() then return false, "Blizzard's sort is still running." end
     if UnitIsDeadOrGhost and UnitIsDeadOrGhost('player') then return false, 'Not while dead.' end
     if P.CursorBusy() then return false, 'Put down what is on the cursor first.' end

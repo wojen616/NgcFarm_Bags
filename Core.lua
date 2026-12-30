@@ -13,7 +13,7 @@ local _, ns = ...
 --
 -- The window always draws the real slots in their real order; it never shows an item where it is not.
 -- Items move only by the player's hand, by Blizzard's sort (Sort) or by a click on Split.
-local B = {VERSION = '0.9.0'}
+local B = {VERSION = '0.9.1'}
 ns.B = B
 _G.NgcFarmBags = B
 
@@ -232,7 +232,7 @@ end
 B.SORT_SETTLE = 3               -- seconds in which the moves of Blizzard's sort arrive
 function B.CanSort()
     if not (C_Container and type(C_Container.SortBags) == 'function') then return false, 'This game version has no bag sorting.' end
-    if B.InCombat() then return false, 'Not in combat.' end
+    if B.InCombat() then return false, 'Unavailable during combat. Try again after the fight.' end
     if B.Split and B.Split.run then return false, 'Split is running.' end
     return true
 end
